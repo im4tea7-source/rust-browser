@@ -1,0 +1,4 @@
+/* Ferris Dark Reader — injected by the Rust MV3 engine */
+html, body { background: #121212 !important; color: #e0e0e0 !important; }
+a { color: #8ab4f8 !important; }
+img, video { filter: brightness(0.85); }

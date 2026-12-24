@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Ferris AdBlock (Sample)",
+  "version": "1.0.0",
+  "description": "Hides common ad slots via CSS. Works alongside the Rust network blocker.",
+  "permissions": [],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["*://*/*"],
+      "css": ["adblock.css"],
+      "run_at": "document_start"
+    }
+  ]
+}

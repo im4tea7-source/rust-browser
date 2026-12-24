@@ -1,0 +1,2 @@
+.ad, .ads, .advert, .sponsored, #ad, #ads, ins.adsbygoogle,
+[class*="ad-banner"], [id*="ad-slot"] { display: none !important; }

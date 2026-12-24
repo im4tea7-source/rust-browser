@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Ferris Dark Reader (Sample)",
+  "version": "1.0.0",
+  "description": "Inverts page colors for dark-mode reading. Demonstrates content_scripts CSS+JS injection.",
+  "permissions": ["storage"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["*://*/*"],
+      "css": ["dark.css"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_title": "Toggle dark mode"
+  }
+}

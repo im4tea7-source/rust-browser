@@ -1,0 +1,23 @@
+[package]
+name = "ferris_core"
+version = "1.0.0"
+edition = "2021"
+description = "Ferris Browser native Rust core — URL engine, ad-blocker, security, tab/history logic and Chrome MV3 extension engine. Built as cdylib for Android JNI (arm64-v8a, armeabi-v7a, x86_64)."
+license = "MIT"
+
+[lib]
+name = "ferris_core"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

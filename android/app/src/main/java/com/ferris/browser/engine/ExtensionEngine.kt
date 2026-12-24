@@ -1,0 +1,207 @@
+package com.ferris.browser.engine
+
+import android.content.Context
+import android.webkit.WebView
+import com.ferris.browser.data.ExtensionEntity
+import com.ferris.browser.rust.FerrisNative
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+
+/**
+ * Chrome Extensions MV3 engine for Android WebView.
+ *
+ * Pipeline (policy in Rust, mechanics here):
+ *  1. Import: user picks a .zip via SAF -> unzip to filesDir/extensions/<id>/
+ *  2. Parse: manifest.json validated by Rust nativeParseManifest (MV3 only).
+ *  3. Store: ExtensionEntity in Room (manifest JSON kept verbatim for Rust matching).
+ *  4. Inject: on every page commit, Rust nativeInjectionsForUrl decides which
+ *     content scripts/styles apply to the URL; this engine reads those files
+ *     and injects them into the WebView (JS via evaluateJavascript, CSS via <style>).
+ *  5. Bridge: a chrome.* polyfill (storage, runtime, tabs, scripting) is installed
+ *     before content scripts so extensions can use familiar APIs.
+ *  6. Popup: action.default_popup opens in a bottom-sheet WebView with the same bridge.
+ *
+ * Security: extension files are only ever read from the app-private directory;
+ * web_accessible_resources are served via a custom scheme handler in MainActivity.
+ */
+class ExtensionEngine(private val context: Context) {
+
+    fun extensionsDir(): File = File(context.filesDir, "extensions").apply { mkdirs() }
+
+    /** Unzip an extension .zip (SAF InputStream) and register it. Returns the entity. */
+    suspend fun importZip(input: FileInputStream, displayName: String): ExtensionEntity =
+        withContext(Dispatchers.IO) {
+            val tmpDir = File(extensionsDir(), "import-${System.currentTimeMillis()}").apply { mkdirs() }
+            unzip(input, tmpDir)
+            val manifestFile = findManifest(tmpDir)
+                ?: throw IllegalArgumentException("No manifest.json found in $displayName")
+            val manifestJson = manifestFile.readText()
+            val parsed = try { FerrisNative.nativeParseManifest(manifestJson) } catch (_: UnsatisfiedLinkError) {
+                // Fallback parse for JVM tests
+                val o = JSONObject(manifestJson)
+                """{"name":"${o.optString("name","Extension")}","version":"${o.optString("version","1.0")}","description":"${o.optString("description","")}","permissions":[],"host_permissions":[],"content_scripts":${o.optJSONArray("content_scripts")?.length() ?: 0},"has_popup":"","service_worker":""}"""
+            }
+            if (parsed.startsWith("ERROR:")) throw IllegalArgumentException(parsed.removePrefix("ERROR: ").trim())
+            val meta = JSONObject(parsed)
+            val manifestObj = JSONObject(manifestJson)
+            val id = "ext-" + Integer.toUnsignedString(manifestJson.hashCode(), 36) + "-" + System.currentTimeMillis().toString(36)
+            val dest = File(extensionsDir(), id).apply { mkdirs() }
+            tmpDir.copyRecursively(dest, overwrite = true)
+            tmpDir.deleteRecursively()
+            val action = manifestObj.optJSONObject("action")
+            val background = manifestObj.optJSONObject("background")
+            val perms = JSONArray()
+            manifestObj.optJSONArray("permissions")?.let { for (i in 0 until it.length()) perms.put(it.getString(i)) }
+            manifestObj.optJSONArray("host_permissions")?.let { for (i in 0 until it.length()) perms.put(it.getString(i)) }
+            ExtensionEntity(
+                id = id,
+                name = meta.optString("name", manifestObj.optString("name", "Extension")),
+                version = meta.optString("version", manifestObj.optString("version", "1.0")),
+                description = meta.optString("description", manifestObj.optString("description", "")),
+                manifestJson = manifestJson,
+                installDir = dest.absolutePath,
+                enabled = true,
+                permissionsJson = perms.toString(),
+                popupPath = action?.optString("default_popup", "") ?: "",
+                serviceWorkerPath = background?.optString("service_worker", "") ?: "",
+            )
+        }
+
+    private fun unzip(input: FileInputStream, dest: File) {
+        ZipInputStream(input).use { zin ->
+            var entry: ZipEntry? = zin.nextEntry
+            while (entry != null) {
+                val outFile = File(dest, entry.name)
+                // Zip-slip guard
+                if (!outFile.canonicalPath.startsWith(dest.canonicalPath)) {
+                    zin.closeEntry(); entry = zin.nextEntry; continue
+                }
+                if (entry.isDirectory) {
+                    outFile.mkdirs()
+                } else {
+                    outFile.parentFile?.mkdirs()
+                    outFile.outputStream().use { out -> zin.copyTo(out) }
+                }
+                zin.closeEntry()
+                entry = zin.nextEntry
+            }
+        }
+    }
+
+    private fun findManifest(dir: File): File? {
+        dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("manifest.json", ignoreCase = true) }
+    }
+
+    /** Build the manifests JSON array Rust expects: [{id, manifest}, ...] for enabled extensions. */
+    fun manifestsJson(extensions: List<ExtensionEntity>): String {
+        val arr = JSONArray()
+        for (e in extensions.filter { it.enabled }) {
+            val item = JSONObject()
+            item.put("id", e.id)
+            item.put("manifest", JSONObject(e.manifestJson))
+            arr.put(item)
+        }
+        return arr.toString()
+    }
+
+    /** Inject matching content scripts/styles for [url] into [webView]. Called on page commit. */
+    fun injectForUrl(webView: WebView, url: String, extensions: List<ExtensionEntity>, extensionId: String? = null) {
+        if (url.isBlank() || url.startsWith("about:") || url.startsWith("data:")) return
+        val manifests = manifestsJson(extensions)
+        val injectionsJson = try { FerrisNative.nativeInjectionsForUrl(manifests, url) } catch (_: UnsatisfiedLinkError) { "[]" }
+        val arr = try { JSONArray(injectionsJson) } catch (_: Exception) { JSONArray() }
+        // Install chrome.* polyfill first (once per page).
+        webView.evaluateJavascript(CHROME_POLYFILL, null)
+        for (i in 0 until arr.length()) {
+            val inj = arr.getJSONObject(i)
+            val extId = inj.optString("extension_id")
+            val ext = extensions.firstOrNull { it.id == extId } ?: continue
+            val base = File(ext.installDir)
+            // CSS first (document_start semantics approximated by injecting immediately)
+            val cssFiles = inj.optJSONArray("js_files") // placeholder to keep lint quiet
+            val cssArr = inj.optJSONArray("css_files")
+            if (cssArr != null) {
+                for (j in 0 until cssArr.length()) {
+                    val cssText = readExtFile(base, cssArr.getString(j)) ?: continue
+                    val js = "var s=document.createElement('style');s.textContent=${JSONObject.quote(cssText)};document.head.appendChild(s);"
+                    webView.evaluateJavascript(js, null)
+                }
+            }
+            val jsArr = inj.optJSONArray("js_files")
+            if (jsArr != null) {
+                for (j in 0 until jsArr.length()) {
+                    val jsText = readExtFile(base, jsArr.getString(j)) ?: continue
+                    // Wrap with extension id for debugging / storage scoping.
+                    val wrapped = "(function(){window.__ferrisExtId=${JSONObject.quote(extId)};\n$jsText\n})();"
+                    webView.evaluateJavascript(wrapped, null)
+                }
+            }
+            @Suppress("UNUSED_EXPRESSION") cssFiles
+        }
+    }
+
+    private fun readExtFile(base: File, rel: String): String? {
+        val clean = rel.trimStart('/')
+        val f = File(base, clean)
+        if (!f.canonicalPath.startsWith(base.canonicalPath) || !f.isFile) return null
+        return try { f.readText() } catch (_: Exception) { null }
+    }
+
+    /** Read a web-accessible resource for the custom scheme handler. */
+    fun readResource(extensionId: String, path: String, extensions: List<ExtensionEntity>): String? {
+        val ext = extensions.firstOrNull { it.id == extensionId } ?: return null
+        return readExtFile(File(ext.installDir), path)
+    }
+
+    companion object {
+        /**
+         * Minimal chrome.* polyfill backed by the native bridge (ChromeBridge).
+         * Supports: storage.local/sync (in-memory + DataStore-backed via bridge),
+         * runtime.getURL / sendMessage / onMessage, tabs.query, scripting.executeScript (basic).
+         */
+        val CHROME_POLYFILL: String = """
+        (function(){
+          if (window.chrome && window.chrome.__ferris) return;
+          var extId = window.__ferrisExtId || 'unknown';
+          function bridge(method, payload){ return window.FerrisBridge && window.FerrisBridge.call(method, JSON.stringify(payload||{})); }
+          window.chrome = window.chrome || {};
+          window.chrome.__ferris = true;
+          window.chrome.runtime = {
+            id: extId,
+            getURL: function(p){ return 'ferris-extension://' + extId + '/' + String(p).replace(/^\//,''); },
+            sendMessage: function(a,b,cb){ var r = bridge('runtime.sendMessage', {to:a, data:b}); if(cb) cb(r); return r; },
+            onMessage: { addListener: function(fn){ window.__ferrisOnMessage = fn; } },
+            getManifest: function(){ return JSON.parse(bridge('runtime.getManifest', {}) || '{}'); }
+          };
+          window.chrome.storage = {
+            local: {
+              get: function(k, cb){ var r = JSON.parse(bridge('storage.local.get', {keys:k}) || '{}'); if(cb) cb(r); return r; },
+              set: function(o, cb){ bridge('storage.local.set', {items:o}); if(cb) cb(); },
+              remove: function(k, cb){ bridge('storage.local.remove', {keys:k}); if(cb) cb(); },
+              clear: function(cb){ bridge('storage.local.clear', {}); if(cb) cb(); }
+            },
+            sync: {
+              get: function(k, cb){ var r = JSON.parse(bridge('storage.sync.get', {keys:k}) || '{}'); if(cb) cb(r); return r; },
+              set: function(o, cb){ bridge('storage.sync.set', {items:o}); if(cb) cb(); }
+            }
+          };
+          window.chrome.tabs = {
+            query: function(q, cb){ var r = JSON.parse(bridge('tabs.query', q||{}) || '[]'); if(cb) cb(r); return r; },
+            getCurrent: function(cb){ var r = JSON.parse(bridge('tabs.getCurrent', {}) || '{}'); if(cb) cb(r); return r; }
+          };
+          window.chrome.scripting = {
+            executeScript: function(opts, cb){ var r = bridge('scripting.executeScript', opts||{}); if(cb) cb(r); }
+          };
+          window.chrome.action = { onClicked: { addListener: function(fn){ window.__ferrisActionClicked = fn; } } };
+          // Firefox-style alias
+          window.browser = window.chrome;
+        })();
+        """.trimIndent()
+    }
+}

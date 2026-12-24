@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Page Analyzer (Sample)",
+  "version": "1.0.0",
+  "description": "Counts links/images and stores the last analysis via chrome.storage. Has a popup.",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["*://*/*"],
+      "js": ["analyzer.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Page Analyzer"
+  }
+}

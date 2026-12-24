@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><style>body{font-family:system-ui;width:260px;padding:12px}</style></head>
+<body>
+<h3>Page Analyzer</h3>
+<div id="out">Loading…</div>
+<script>
+chrome.storage.local.get(["lastAnalysis"], function (items) {
+  var d = items.lastAnalysis;
+  document.getElementById("out").textContent = d
+    ? d.title + "\nLinks: " + d.links + " • Images: " + d.images + "\n" + d.url
+    : "No analysis yet — visit a page first.";
+});
+</script>
+</body>
+</html>

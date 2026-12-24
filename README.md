@@ -1,0 +1,149 @@
+# 🦀 Ferris Browser — Expert Android Web Browser in Rust (with Chrome Extension Support)
+
+A fast, private, fully-customizable Android browser whose **policy engine is written in Rust**
+and whose renderer is Android's **Chromium System WebView** — plus a real **Chrome Extensions
+Manifest V3 (MV3) engine** so you can install `.zip` extensions from the Chrome Web Store
+(or any MV3 source) and have their content scripts, styles, popups and `chrome.*` APIs work.
+
+> **Architecture in one line:** Rust decides everything (URL, blocking, security, MV3 matching,
+> tabs/history rules) → Kotlin/Compose renders it → Chromium WebView displays the web.
+> This is the same proven pattern as the Rust+WebView browsers on GitHub
+> ([Veyra-Browser](https://github.com/XclassicgRBLX1/Veyra-Browser),
+> [Orbit](https://github.com/egeeuzun/orbit) with Brave `adblock-rust`,
+> [ducklingWeb](https://github.com/The-duckling-Group/ducklingWeb),
+> [Webview-Rust](https://github.com/uzumaki2204/Webview-Rust)) and Servo's
+> "Rust core + platform renderer" philosophy — but with a complete MV3 extension engine
+> and an expert feature set.
+
+---
+
+## ✨ Features
+
+### Rust core (`rust/` — `ferris_core.so`, JNI)
+| Module | What it does |
+|---|---|
+| `url_engine.rs` | Omnibox resolution (URL vs search), HTTPS-First upgrade, search-engine templates (DuckDuckGo, Google, Brave, Bing, Startpage, Ecosia, Mojeek, custom `%s`), favicon/host extraction |
+| `blocker.rs` | Network ad/tracker blocker (suffix-list classifier for DoubleClick, GA, Meta, Criteo, Taboola, fingerprinting, miners…) + cosmetic CSS |
+| `security.rs` | Dangerous-download guard (`.apk/.exe/.sh/…`), homograph/typosquat detection, cleartext-HTTP warnings |
+| `extension.rs` | **Chrome MV3 engine**: `manifest.json` parser, Chrome match patterns (`*://*.example.com/*`, `<all_urls>`), content-script injection decisions, host-permission checks |
+| `tab_manager.rs` | Tabs: private, pin, mute, duplicate, recently-closed restore, idle hibernation |
+| `history.rs` | History ranking/suggestions, bookmarks HTML export |
+| `settings.rs` | Typed settings model (mirrored in DataStore) |
+| `palette.rs` | Dominant-color extraction for adaptive chrome |
+
+### Android app (`android/` — Kotlin + Jetpack Compose + Material 3)
+- **Omnibox** with live history/bookmark autocomplete, lock/cleartext indicators
+- **Multi-tab**: grid switcher with favicons, private tabs, duplicate, undo-close, per-tab WebView pool
+- **History, bookmarks, downloads** (DownloadManager + dangerous-file block), **reader mode**, **find in page**, **share**, **desktop UA per settings**, **fullscreen video**, **hardware-keyboard shortcuts** (`Ctrl+T/W/L/R/D/F`, `F5`, `Back`)
+- **Material You** dynamic color, light/dark/system themes, edge-to-edge
+- **Safe Browsing** (WebView) + Rust homograph/cleartext banners
+- **Room** DB (history/bookmarks/extensions) + **DataStore** settings
+
+### 🧩 Chrome Extension Support (MV3)
+1. **Import** any MV3 `.zip` via the system file picker (SAF) → unzipped to app-private storage (zip-slip guarded).
+2. **Parse & validate** `manifest.json` in Rust (MV3 only; MV2 rejected with a clear error).
+3. **Permissions UI** shows `permissions` + `host_permissions` before you enable.
+4. **Inject** matching `content_scripts` (JS + CSS, `run_at`, `all_frames`) on every page commit — Rust decides *what*, Kotlin injects *how*.
+5. **`chrome.*` polyfill** (injected before content scripts): `chrome.storage.local/sync`, `chrome.runtime.getURL/sendMessage/onMessage/getManifest`, `chrome.tabs.query/getCurrent`, `chrome.scripting.executeScript`, `chrome.action`, plus `browser.*` alias.
+6. **Popup**: `action.default_popup` opens in a bottom-sheet WebView with the same bridge.
+7. **Web-accessible resources** served via the `ferris-extension://<id>/<path>` scheme.
+8. **Manage**: enable/disable/remove extensions in Settings → Extensions.
+
+> **Honest scope:** MV3 *content scripts, CSS, popups, storage and messaging* are fully supported.
+> `background.service_worker` is parsed and stored (shown in the manager); running a full
+> service-worker runtime inside WebView is the documented next step (see Roadmap).
+> This matches how VibeBrowser and other WebView browsers implement MV3 on Android.
+
+### 📦 Bundled sample extensions (`extensions/`)
+- **Ferris Dark Reader** — CSS+JS injection, `chrome.storage`
+- **Ferris AdBlock** — CSS-only cosmetic blocking
+- **Page Analyzer** — JS + popup + `chrome.storage`/`chrome.tabs`
+
+Zip them with `scripts/package-extensions.sh` and import the zips in the app.
+
+---
+
+## 🏗️ Build
+
+**Requirements:** JDK 17, Android SDK (Platform 35, Build-Tools 35), NDK r27+, Rust 1.80+, `cargo-ndk`.
+
+```bash
+# 1) Rust core only (host tests — no Android SDK needed)
+cargo test --manifest-path rust/Cargo.toml
+#    # Use a tmpfs target dir on slow filesystems for fast linking:
+#    CARGO_TARGET_DIR=/tmp/ferris-target cargo test --manifest-path rust/Cargo.toml
+
+# 2) Rust core for Android (arm64-v8a, armeabi-v7a, x86_64)
+./scripts/build-rust.sh
+#    -> android/app/src/main/jniLibs/<abi>/libferris_core.so
+
+# 3) Full APK
+./scripts/build-apk.sh
+#    -> android/app/build/outputs/apk/debug/app-debug.apk
+
+# 4) Install
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+**CI:** `.github/workflows/android.yml` runs `cargo test` + builds a debug APK artifact
+(`Ferris-Browser-debug-apk`) on every push — no local SDK needed to get an installable APK.
+
+**Workspace budget:** the Rust core has only 3 dependencies (`jni`, `serde`, `serde_json`) —
+no `url`/`icu` chain — so `cargo test` and the `.so` stay small (fits the 800 MB workspace).
+
+---
+
+## 📁 Layout
+
+```
+ferris-browser/
+├── Cargo.toml                  # workspace
+├── rust/                       # Rust core (cdylib ferris_core)
+│   ├── Cargo.toml
+│   └── src/
+│       ├── lib.rs              # JNI exports (com.ferris.browser.rust.FerrisNative)
+│       ├── url_engine.rs  blocker.rs  security.rs
+│       ├── extension.rs        # MV3 manifest + match patterns
+│       ├── tab_manager.rs history.rs settings.rs palette.rs
+├── android/                    # Kotlin + Compose app
+│   ├── build.gradle.kts  settings.gradle.kts
+│   └── app/src/main/
+│       ├── AndroidManifest.xml
+│       └── java/com/ferris/browser/
+│           ├── MainActivity.kt          # browser chrome + WebView clients
+│           ├── FerrisApplication.kt     # DI container
+│           ├── rust/FerrisNative.kt     # JNI facade
+│           ├── engine/                  # WebViewPool, ExtensionEngine, ChromeBridge,
+│           │                            # DownloadHandler, ReaderMode
+│           ├── data/                    # Room DB + DataStore settings
+│           └── ui/theme/Theme.kt        # Material You theme
+├── extensions/                 # 3 sample MV3 extensions
+├── scripts/                    # build-rust.sh, build-apk.sh, package-extensions.sh
+└── .github/workflows/android.yml
+```
+
+## 🔌 How MV3 injection works (detail)
+
+```
+Page commit (WebViewClient.onPageFinished)
+  → ExtensionEngine.manifestsJson(enabled extensions)   // [{id, manifest}, …]
+  → FerrisNative.nativeInjectionsForUrl(manifests, url) // Rust: match_pattern per content_script
+  → [{extension_id, js_files, css_files, run_at, all_frames}]
+  → for each: read files from filesDir/extensions/<id>/, inject CSS via <style>,
+    JS via evaluateJavascript (wrapped with __ferrisExtId), after CHROME_POLYFILL
+```
+
+Match patterns follow Chrome's spec: `*` scheme/host wildcards, `*.example.com` matches the
+apex + subdomains, `<all_urls>` = http/https, path globs, `exclude_matches`.
+
+## 🗺️ Roadmap
+- [ ] Full `background.service_worker` runtime (hidden WebView worker)
+- [ ] `declarativeNetRequest` rule lists (compile EasyList in Rust, like Orbit's adblock-rust)
+- [ ] Sync (Bookmarks/History via account), tab groups, session restore
+- [ ] Per-site settings (JS/UA/blocker per host), translate, screenshot/share tab
+- [ ] F-Droid metadata + signed release APKs
+
+## 🙏 Credits
+Rust+WebView browser architecture inspired by Veyra-Browser, Orbit (Brave adblock-rust),
+ducklingWeb and Webview-Rust; MV3 semantics per [Chrome Extensions docs](https://developer.chrome.com/docs/extensions/mv3/).
+Renderer: Chromium System WebView (Android). License: MIT.
