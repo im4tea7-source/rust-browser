@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Compass ring -->
+    <path
+        android:strokeColor="#E8734A"
+        android:strokeWidth="6"
+        android:fillColor="#00000000"
+        android:pathData="M54,32 a22,22 0 1,1 -0.02,0" />
+    <!-- Needle -->
+    <path
+        android:fillColor="#FAFAFA"
+        android:pathData="M54,40 L61.5,54 L54,68 L46.5,54 Z" />
+    <!-- Rust accent dot -->
+    <path
+        android:fillColor="#E8734A"
+        android:pathData="M54,50 a4,4 0 1,1 -0.01,0" />
+</vector>
