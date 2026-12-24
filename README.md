@@ -1,5 +1,11 @@
 # 🦀 Ferris Browser — Expert Android Web Browser in Rust (with Chrome Extension Support)
 
+[![Android CI](https://github.com/im4tea7-source/rust-browser/actions/workflows/android.yml/badge.svg)](https://github.com/im4tea7-source/rust-browser/actions/workflows/android.yml)
+[![Latest APK](https://img.shields.io/badge/download-APK-brightgreen)](https://github.com/im4tea7-source/rust-browser/releases/latest)
+[![Rust](https://img.shields.io/badge/core-Rust-orange)](rust/src)
+[![MV3](https://img.shields.io/badge/extensions-Chrome%20MV3-blue)](extensions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+
 A fast, private, fully-customizable Android browser whose **policy engine is written in Rust**
 and whose renderer is Android's **Chromium System WebView** — plus a real **Chrome Extensions
 Manifest V3 (MV3) engine** so you can install `.zip` extensions from the Chrome Web Store
@@ -14,6 +20,19 @@ Manifest V3 (MV3) engine** so you can install `.zip` extensions from the Chrome 
 > [Webview-Rust](https://github.com/uzumaki2204/Webview-Rust)) and Servo's
 > "Rust core + platform renderer" philosophy — but with a complete MV3 extension engine
 > and an expert feature set.
+
+---
+
+## 📲 Install the app (no Android Studio needed)
+
+1. Go to **[Releases](https://github.com/im4tea7-source/rust-browser/releases/latest)**
+2. Download `app-debug.apk`
+3. On your phone: allow *"Install unknown apps"* for your browser/file manager, then tap the APK
+4. Open **Ferris Browser** 🦀
+
+Every push to `main` also builds a fresh APK under
+[Actions → Android CI & Release](https://github.com/im4tea7-source/rust-browser/actions)
+(artifact: `Ferris-Browser-debug-apk`, kept 30 days).
 
 ---
 

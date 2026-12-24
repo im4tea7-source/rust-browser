@@ -244,8 +244,11 @@ class MainActivity : ComponentActivity() {
                 }
                 // Cosmetic ad hiding
                 if (settingsState.blockerEnabled && settingsState.cosmeticHiding) {
+                    // Rust blocker generates the cosmetic filter list; inject it as a <style>.
+                    val css = com.ferris.browser.rust.FerrisNative.cosmeticCssSafe()
+                    val esc = org.json.JSONObject.quote(css)
                     view.evaluateJavascript(
-                        "var s=document.createElement('style');s.textContent='.ad,.ads,.advert,.sponsored,#ad,#ads,ins.adsbygoogle{display:none!important}';document.head.appendChild(s);", null
+                        "var s=document.createElement('style');s.textContent=$esc;(document.head||document.documentElement).appendChild(s);", null
                     )
                 }
             }
