@@ -16,10 +16,10 @@ class WebViewPool(private val context: Context) {
     private val inUse = mutableMapOf<Long, WebView>() // tabId -> WebView
 
     @Synchronized
-    fun obtain(tabId: Long, settings: BrowserSettings, bridge: ChromeBridge): WebView {
+    fun obtain(tabId: Long, prefs: BrowserSettings, bridge: ChromeBridge): WebView {
         inUse[tabId]?.let { return it }
-        val wv = pool.removeLastOrNull() ?: createWebView(settings, bridge)
-        applySettings(wv, settings)
+        val wv = pool.removeLastOrNull() ?: createWebView(prefs, bridge)
+        applySettings(wv, prefs)
         inUse[tabId] = wv
         return wv
     }
@@ -37,9 +37,9 @@ class WebViewPool(private val context: Context) {
     fun webViewFor(tabId: Long): WebView? = inUse[tabId]
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-    private fun createWebView(settings: BrowserSettings, bridge: ChromeBridge): WebView {
+    private fun createWebView(prefs: BrowserSettings, bridge: ChromeBridge): WebView {
         return WebView(context).apply {
-            settings.javaScriptEnabled = settings.jsEnabled
+            settings.javaScriptEnabled = prefs.jsEnabled
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
             settings.loadsImagesAutomatically = true
@@ -51,7 +51,7 @@ class WebViewPool(private val context: Context) {
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.safeBrowsingEnabled = true
-            settings.userAgentString = if (settings.desktopUa) DESKTOP_UA else null
+            settings.userAgentString = if (prefs.desktopUa) DESKTOP_UA else null
             // JS bridge for chrome.* polyfill
             addJavascriptInterface(bridge, "FerrisBridge")
             // Hardware acceleration + layer type for smooth scrolling
@@ -59,9 +59,9 @@ class WebViewPool(private val context: Context) {
         }
     }
 
-    private fun applySettings(wv: WebView, settings: BrowserSettings) {
-        wv.settings.javaScriptEnabled = settings.jsEnabled
-        wv.settings.userAgentString = if (settings.desktopUa) DESKTOP_UA else null
+    private fun applySettings(wv: WebView, prefs: BrowserSettings) {
+        wv.settings.javaScriptEnabled = prefs.jsEnabled
+        wv.settings.userAgentString = if (prefs.desktopUa) DESKTOP_UA else null
     }
 
     fun destroyAll() {

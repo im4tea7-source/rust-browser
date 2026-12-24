@@ -41,7 +41,7 @@ class ChromeBridge(
     private fun storeFile(extId: String) = java.io.File(storageDir, "$extId.json")
 
     private fun load(extId: String): MutableMap<String, String> {
-        memory.getOrPut(extId) {
+        return memory.getOrPut(extId) {
             try {
                 val f = storeFile(extId)
                 if (f.exists()) {

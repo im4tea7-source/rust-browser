@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -115,16 +117,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Load persisted state
-        androidx.lifecycle.lifecycleScope.launch {
+        lifecycleScope.launch {
             app.settings.settings.collect { settingsState = it }
         }
-        androidx.lifecycle.lifecycleScope.launch {
+        lifecycleScope.launch {
             app.db.extensionDao().all().let { extensionsState = it }
         }
-        androidx.lifecycle.lifecycleScope.launch {
+        lifecycleScope.launch {
             app.db.historyDao().recent(100).let { historyState = it }
         }
-        androidx.lifecycle.lifecycleScope.launch {
+        lifecycleScope.launch {
             app.db.bookmarkDao().all().let { bookmarksState = it }
         }
     }
@@ -228,7 +230,7 @@ class MainActivity : ComponentActivity() {
                 view.title?.let { tab.title = it }
                 // History (skip private)
                 if (!tab.isPrivate) {
-                    androidx.lifecycle.lifecycleScope.launch {
+                    lifecycleScope.launch {
                         val existing = app.db.historyDao().search(url, 1).firstOrNull { it.url == url }
                         app.db.historyDao().upsert(
                             HistoryEntity(url = url, title = tab.title, visitCount = (existing?.visitCount ?: 0) + 1, lastVisitMs = System.currentTimeMillis())
@@ -273,12 +275,12 @@ class MainActivity : ComponentActivity() {
             override fun onHideCustomView() {
                 fullscreenView = null; customViewCallback = null
             }
-            override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
-                android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
-                result.confirm(); return true
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                android.widget.Toast.makeText(this@MainActivity, message ?: "", android.widget.Toast.LENGTH_LONG).show()
+                result?.confirm(); return true
             }
-            override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
-                result.confirm(); return true
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                result?.confirm(); return true
             }
         }
         wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
@@ -311,7 +313,7 @@ class MainActivity : ComponentActivity() {
 
     private fun bookmarkCurrent() {
         val tab = activeTab ?: return
-        androidx.lifecycle.lifecycleScope.launch {
+        lifecycleScope.launch {
             app.db.bookmarkDao().insert(BookmarkEntity(url = tab.url, title = tab.title.ifBlank { tab.url }, createdMs = System.currentTimeMillis()))
             bookmarksState = app.db.bookmarkDao().all()
             android.widget.Toast.makeText(this@MainActivity, "Bookmarked", android.widget.Toast.LENGTH_SHORT).show()
@@ -321,6 +323,7 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------
     // Compose UI
     // ------------------------------------------------------------------
+    @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     fun BrowserScreen() {
         val context = LocalContext.current
@@ -711,6 +714,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun SettingSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -721,7 +725,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (settingsState.clearHistoryOnExit) {
-            androidx.lifecycle.lifecycleScope.launch {
+            lifecycleScope.launch {
                 app.db.historyDao().clearAll()
             }
         }

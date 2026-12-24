@@ -16,12 +16,23 @@ object ReaderMode {
     })();
     """
 
+    /** evaluateJavascript hands back a JSON-encoded string literal; decode it. */
+    private fun unquoteJsString(raw: String): String? {
+        val s = raw.trim()
+        if (s.isEmpty() || s == "null") return null
+        if (!s.startsWith("\"")) return s
+        return try {
+            org.json.JSONTokener(s).nextValue() as? String
+        } catch (_: Exception) {
+            s.trim('"')
+        }
+    }
+
     fun enable(webView: WebView, onDone: (String?) -> Unit) {
         webView.evaluateJavascript(EXTRACT_JS) { result ->
             // result is a JSON-quoted string; unquote it.
             val html = try {
-                org.json.JSONStringer.quote("") // no-op to keep import
-                result?.trim('"')?.replace("\\\"", "\"")?.replace("\\n", "\n")?.replace("\\/", "/")
+                result?.let { unquoteJsString(it) }
             } catch (_: Exception) { null }
             onDone(html?.takeIf { it.length > 200 })
         }

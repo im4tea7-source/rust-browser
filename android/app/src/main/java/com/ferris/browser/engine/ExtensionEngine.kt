@@ -95,7 +95,7 @@ class ExtensionEngine(private val context: Context) {
     }
 
     private fun findManifest(dir: File): File? {
-        dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("manifest.json", ignoreCase = true) }
+        return dir.walkTopDown().firstOrNull { it.isFile && it.name.equals("manifest.json", ignoreCase = true) }
     }
 
     /** Build the manifests JSON array Rust expects: [{id, manifest}, ...] for enabled extensions. */
