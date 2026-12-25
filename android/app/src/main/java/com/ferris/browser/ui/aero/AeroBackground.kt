@@ -35,9 +35,12 @@ fun AeroBackground(
     modifier: Modifier = Modifier,
     bubbles: Boolean = true,
     animate: Boolean = true,
+    interaction: AeroInteraction? = null,
 ) {
     val p = aero()
     val spec = LocalAeroSpec.current
+    val live = interaction ?: LocalAeroInteraction.current
+    val tilt = live.tilt
     var tick by remember { mutableStateOf(0) }
 
     LaunchedEffect(animate, spec.id) {
@@ -236,6 +239,21 @@ fun AeroBackground(
                 )
             }
 
+            AeroBackdrop.DESKTOP -> {
+                // Windows 98 style desktop: teal wallpaper + isometric windows
+                val tile = Color.White.copy(alpha = 0.05f)
+                var gy = 0f
+                while (gy < h) {
+                    drawLine(tile, Offset(0f, gy), Offset(w, gy), 1.2f)
+                    gy += h / 14f
+                }
+                var gx = 0f
+                while (gx < w) {
+                    drawLine(tile, Offset(gx, 0f), Offset(gx, h), 1.2f)
+                    gx += w / 9f
+                }
+            }
+
             AeroBackdrop.CLEAN -> {
                 // soft horizontal bands
                 drawRect(
@@ -262,7 +280,12 @@ fun AeroBackground(
             }
         }
 
-        drawThemeDecor(spec, p, w, h, t, angle)
+        // parallax: the whole 3D layer shifts with the phone's tilt
+        val px = tilt.x * w * 0.035f
+        val py = tilt.y * h * 0.022f
+        androidx.compose.ui.graphics.drawscope.translate(px, py) {
+            drawThemeDecor(spec, p, w, h, t, angle)
+        }
 
         if (showBubbles) drawBubbles(p, w, h, t, angle)
     }
@@ -367,6 +390,21 @@ private fun DrawScope.drawThemeDecor(
             )
             sphere(w * 0.5f, h * 0.12f, w * 0.035f, p.lime, p.deep)
         }
+        // ---- Windows 98: floating 3D beveled windows ----
+        "windows-98" -> {
+            beveledWindow(
+                w * (0.18f + 0.02f * sin(angle)), h * (0.20f + 0.02f * cos(angle)),
+                w * 0.42f, h * 0.16f, p, titleBar = true,
+            )
+            beveledWindow(
+                w * (0.66f - 0.02f * cos(angle)), h * (0.52f + 0.03f * sin(angle)),
+                w * 0.34f, h * 0.12f, p, titleBar = true,
+            )
+            beveledWindow(
+                w * (0.30f), h * (0.80f + 0.02f * sin(angle * 1.4f)),
+                w * 0.26f, h * 0.09f, p, titleBar = false,
+            )
+        }
         // ---- CMD: matrix rain ----
         "cmd" -> {
             matrixRain(w, h, t, p.aqua, Color(0xFF9BFFB5))
@@ -433,6 +471,107 @@ private fun DrawScope.drawBubbles(p: AeroPalette, w: Float, h: Float, t: Float, 
                 radius = r * 0.17f,
                 center = Offset(x - r * 0.36f, y - r * 0.40f),
             )
+        }
+    }
+}
+
+/** A tiny classic Windows window: raised gray frame, navy title bar, light client area. */
+private fun DrawScope.beveledWindow(
+    cx: Float,
+    cy: Float,
+    width: Float,
+    height: Float,
+    p: AeroPalette,
+    titleBar: Boolean,
+) {
+    val left = cx - width / 2f
+    val top = cy - height / 2f
+    // drop shadow
+    drawRect(
+        color = Color.Black.copy(alpha = 0.18f),
+        topLeft = Offset(left + 4f, top + 4f),
+        size = Size(width, height),
+    )
+    // frame
+    drawRect(color = p.glassTop.copy(alpha = 0.92f), topLeft = Offset(left, top), size = Size(width, height))
+    val w2 = 2.4f
+    drawLine(Color.White, Offset(left, top), Offset(left + width, top), w2)
+    drawLine(Color.White, Offset(left, top), Offset(left, top + height), w2)
+    drawLine(p.glassShadow, Offset(left + width, top + height), Offset(left, top + height), w2)
+    drawLine(p.glassShadow, Offset(left + width, top + height), Offset(left + width, top), w2)
+    if (titleBar) {
+        val tb = height * 0.30f
+        drawRect(
+            brush = Brush.horizontalGradient(
+                listOf(p.aqua.copy(alpha = 0.95f), p.aqua.copy(alpha = 0.62f))
+            ),
+            topLeft = Offset(left + 3f, top + 3f),
+            size = Size(width - 6f, tb),
+        )
+        // the three classic buttons
+        var i = 0
+        while (i < 3) {
+            val bx = left + width - 12f - i * 15f
+            drawRect(
+                color = p.glassTop.copy(alpha = 0.9f),
+                topLeft = Offset(bx, top + 5f),
+                size = Size(11f, 9f),
+            )
+            i++
+        }
+        // fake text lines in the client area
+        drawRect(
+            color = p.textSecondary.copy(alpha = 0.35f),
+            topLeft = Offset(left + 7f, top + tb + 8f),
+            size = Size(width * 0.62f, 4f),
+        )
+        drawRect(
+            color = p.textSecondary.copy(alpha = 0.25f),
+            topLeft = Offset(left + 7f, top + tb + 18f),
+            size = Size(width * 0.44f, 4f),
+        )
+    }
+}
+
+/**
+ * Tap ripples — drawn in a thin overlay *above* the page, so they are visible
+ * everywhere without swallowing touches (no pointerInput here).
+ */
+@Composable
+fun AeroRippleOverlay(modifier: Modifier = Modifier, interaction: AeroInteraction? = null) {
+    val p = aero()
+    val ripples = (interaction ?: LocalAeroInteraction.current).ripples
+    if (ripples.isEmpty()) return
+    val now = System.currentTimeMillis()
+    Canvas(modifier.fillMaxSize()) {
+        ripples.forEach { r ->
+            val age = ((now - r.startMs) / 900f).coerceIn(0f, 1f)
+            val radius = 24f + age * size.minDimension * 0.28f
+            val fade = (1f - age)
+            drawCircle(
+                color = p.aqua.copy(alpha = 0.35f * fade),
+                radius = radius,
+                center = Offset(r.x, r.y),
+                style = Stroke(width = 2.5f + 3f * fade),
+            )
+            drawCircle(
+                color = p.glassBorder.copy(alpha = 0.25f * fade),
+                radius = radius * 0.62f,
+                center = Offset(r.x, r.y),
+                style = Stroke(width = 1.5f),
+            )
+            // a few spray droplets
+            var i = 0
+            while (i < 6) {
+                val a = (i / 6f) * 2f * Math.PI.toFloat()
+                val d = radius * (0.7f + 0.3f * ((i * 37) % 10) / 10f)
+                drawCircle(
+                    color = p.aqua.copy(alpha = 0.30f * fade),
+                    radius = 2.2f + 2f * fade,
+                    center = Offset(r.x + kotlin.math.cos(a) * d, r.y + kotlin.math.sin(a) * d),
+                )
+                i++
+            }
         }
     }
 }

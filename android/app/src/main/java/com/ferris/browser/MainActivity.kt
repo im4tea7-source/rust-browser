@@ -34,6 +34,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -363,6 +367,9 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val p = com.ferris.browser.ui.aero.LocalAero.current
         val omniboxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        // Real interaction: accelerometer parallax + tap ripples
+        val interaction = com.ferris.browser.ui.aero.rememberTilt()
+
         // 3D "page flip-in" whenever the active tab changes.
         val pageAnim = remember { Animatable(0f) }
         LaunchedEffect(activeTabId) {
@@ -407,9 +414,25 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                // Observes taps in the Initial pass without consuming them, so the
+                // page still gets every touch — we just spark a ripple.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                        if (up != null) interaction.spawnRipple(down.position.x, down.position.y)
+                    }
+                }
+        ) {
             // Living aero atmosphere behind everything
-            com.ferris.browser.ui.aero.AeroBackground(Modifier.fillMaxSize(), animate = !overlayOpen)
+            com.ferris.browser.ui.aero.AeroBackground(
+                Modifier.fillMaxSize(),
+                animate = !overlayOpen,
+                interaction = interaction,
+            )
 
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
 
@@ -552,6 +575,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+
+                    // Tap ripples float above the page (no pointer input -> passes touches through)
+                    com.ferris.browser.ui.aero.AeroRippleOverlay(Modifier.fillMaxSize(), interaction)
 
                     // Fullscreen video overlay
                     fullscreenView?.let { fv ->
@@ -925,7 +951,7 @@ class MainActivity : ComponentActivity() {
                                     Spacer(Modifier.height(16.dp))
                                     com.ferris.browser.ui.aero.AeroSectionTitle("Themes")
                                     Text(
-                                        "12 skins · tap to apply instantly",
+                                        "13 skins · each with its own dark variant · tap to apply",
                                         color = p.textSecondary,
                                         fontSize = 11.sp,
                                         modifier = Modifier.padding(bottom = 8.dp),
@@ -935,7 +961,7 @@ class MainActivity : ComponentActivity() {
                                         onPick = { id -> scope.launch { app.settings.setTheme(id) } },
                                     )
                                     Spacer(Modifier.height(16.dp))
-                                    com.ferris.browser.ui.aero.AeroSectionTitle("Light / dark (adaptive themes)")
+                                    com.ferris.browser.ui.aero.AeroSectionTitle("Light / dark (applies to every theme)")
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf("system", "light", "dark").forEach { mode ->
                                             com.ferris.browser.ui.aero.AeroPill(
