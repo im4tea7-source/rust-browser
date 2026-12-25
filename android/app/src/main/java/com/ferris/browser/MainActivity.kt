@@ -33,6 +33,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -324,13 +329,18 @@ class MainActivity : ComponentActivity() {
     }
 
     // ------------------------------------------------------------------
-    // Compose UI
+    // Compose UI — "Aero Glass" (Frutiger Aero, 2026)
+    // Address bar is docked at the BOTTOM of the screen.
     // ------------------------------------------------------------------
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     fun BrowserScreen() {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
+        val p = com.ferris.browser.ui.aero.LocalAero.current
+        val omniboxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        var startPageVisible by remember { mutableStateOf(true) }
+
         val extPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
             if (uri != null) {
                 scope.launch {
@@ -349,80 +359,40 @@ class MainActivity : ComponentActivity() {
         }
 
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                // Omnibox
-                Surface(tonalElevation = 4.dp) {
-                    Column {
-                        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { activeWebView()?.goBack() }, enabled = activeTab?.canGoBack == true) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                            }
-                            IconButton(onClick = { activeWebView()?.goForward() }, enabled = activeTab?.canGoForward == true) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, "Forward")
-                            }
-                            OutlinedTextField(
-                                value = omniboxText,
-                                onValueChange = { v ->
-                                    omniboxText = v
-                                    scope.launch {
-                                        suggestions = if (v.isNotBlank()) app.db.historyDao().search(v, 8) else emptyList()
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                placeholder = { Text("Search or enter URL") },
-                                leadingIcon = {
-                                    Icon(
-                                        if (activeTab?.isPrivate == true) Icons.Filled.VisibilityOff else Icons.Filled.Lock,
-                                        null,
-                                        tint = if (omniboxText.startsWith("https")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (omniboxText.isNotEmpty()) IconButton(onClick = { omniboxText = "" }) {
-                                        Icon(Icons.Filled.Clear, "Clear")
-                                    }
-                                },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                                keyboardActions = KeyboardActions(onGo = { navigate(omniboxText); omniboxFocused = false }),
-                                shape = RoundedCornerShape(24.dp),
-                            )
-                            IconButton(onClick = { if (activeTab?.isLoading == true) activeWebView()?.stopLoading() else activeWebView()?.reload() }) {
-                                Icon(if (activeTab?.isLoading == true) Icons.Filled.Close else Icons.Filled.Refresh, "Reload")
-                            }
-                            IconButton(onClick = { showMenu = true }) {
-                                Icon(Icons.Filled.MoreVert, "Menu")
-                            }
-                        }
-                        if (activeTab?.isLoading == true) {
-                            LinearProgressIndicator(progress = { (activeTab?.progress ?: 0) / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp))
-                        }
-                        if (securityWarning.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                                Spacer(Modifier.width(8.dp))
-                                Text(securityWarning, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
-                                TextButton(onClick = { securityWarning = "" }) { Text("Dismiss") }
-                            }
-                        }
-                        // Autocomplete suggestions
-                        if (omniboxFocused && suggestions.isNotEmpty()) {
-                            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
-                                items(suggestions) { s ->
-                                    ListItem(
-                                        headlineContent = { Text(s.title.ifBlank { s.url }) },
-                                        supportingContent = { Text(s.url) },
-                                        leadingContent = { Icon(Icons.Filled.History, null) },
-                                        modifier = Modifier.clickable { navigate(s.url); omniboxFocused = false }
-                                    )
-                                }
-                            }
+            // Living aero atmosphere behind everything
+            com.ferris.browser.ui.aero.AeroBackground(Modifier.fillMaxSize())
+
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+
+                // ---- Security notice (floating glass card) ----
+                if (securityWarning.isNotEmpty()) {
+                    com.ferris.browser.ui.aero.GlassCard(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        corner = 20.dp,
+                        tint = p.danger.copy(alpha = if (p.isDark) 0.30f else 0.20f),
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Warning, null, tint = p.danger, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(securityWarning, Modifier.weight(1f), color = p.textPrimary, fontSize = 12.sp)
+                            com.ferris.browser.ui.aero.AeroPill("Dismiss", onClick = { securityWarning = "" })
                         }
                     }
                 }
 
-                // WebView area
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                // ---- Page viewport ----
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
+                        .border(
+                            1.dp,
+                            Color.White.copy(alpha = if (p.isDark) 0.18f else 0.65f),
+                            androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                        )
+                ) {
                     val tab = activeTab
                     if (tab != null) {
                         AndroidView(
@@ -433,10 +403,85 @@ class MainActivity : ComponentActivity() {
                                     addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                                 }
                             },
-                            update = { /* WebView persists per tab; no re-attach needed */ },
+                            update = { /* WebView persists per tab */ },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+
+                    // Aero start page (home) over the WebView
+                    if (startPageVisible) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            p.skyTop.copy(alpha = 0.96f),
+                                            p.skyBottom.copy(alpha = 0.98f),
+                                        )
+                                    )
+                                )
+                        ) {
+                            com.ferris.browser.ui.aero.AeroBackground(Modifier.fillMaxSize(), bubbles = false)
+                            com.ferris.browser.ui.aero.AeroStartPage(
+                                isPrivate = tab?.isPrivate == true,
+                                quickLinks = bookmarksState.take(8).map {
+                                    com.ferris.browser.ui.aero.AeroQuickLink(it.title.ifBlank { it.url }, it.url)
+                                },
+                                onFocusSearch = {
+                                    startPageVisible = false
+                                    omniboxFocus.requestFocus()
+                                },
+                                onOpenLink = { url ->
+                                    startPageVisible = false
+                                    navigate(url)
+                                },
+                                rustVersion = try { FerrisNative.nativeVersion() } catch (_: Exception) { "dev" },
+                                extensionCount = extensionsState.count { it.enabled },
+                            )
+                        }
+                    }
+
+                    // Find-in-page floating bar
+                    if (showFind) {
+                        com.ferris.browser.ui.aero.GlassCard(
+                            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(10.dp),
+                            corner = 22.dp,
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                BasicTextField(
+                                    value = findQuery,
+                                    onValueChange = {
+                                        findQuery = it
+                                        activeWebView()?.findAllAsync(it)
+                                    },
+                                    singleLine = true,
+                                    textStyle = androidx.compose.ui.text.TextStyle(color = p.textPrimary, fontSize = 14.sp),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(p.aqua),
+                                    modifier = Modifier.weight(1f),
+                                    decorationBox = { inner ->
+                                        if (findQuery.isEmpty()) {
+                                            Text("Find in page", color = p.textSecondary, fontSize = 14.sp)
+                                        }
+                                        inner()
+                                    },
+                                )
+                                IconButton(onClick = { activeWebView()?.findNext(true) }) {
+                                    Icon(Icons.Filled.KeyboardArrowDown, "Next", tint = p.textPrimary)
+                                }
+                                IconButton(onClick = { activeWebView()?.findNext(false) }) {
+                                    Icon(Icons.Filled.KeyboardArrowUp, "Previous", tint = p.textPrimary)
+                                }
+                                IconButton(onClick = {
+                                    showFind = false
+                                    activeWebView()?.clearMatches()
+                                }) {
+                                    Icon(Icons.Filled.Close, "Close", tint = p.textPrimary)
+                                }
+                            }
+                        }
+                    }
+
                     // Fullscreen video overlay
                     fullscreenView?.let { fv ->
                         AndroidView(factory = { ctx ->
@@ -448,270 +493,377 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Find in page bar
-                if (showFind) {
-                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(findQuery, { findQuery = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Find in page") })
-                        IconButton(onClick = { activeWebView()?.findAllAsync(findQuery) }) { Icon(Icons.Filled.Search, "Find") }
-                        IconButton(onClick = { showFind = false; activeWebView()?.clearMatches() }) { Icon(Icons.Filled.Close, "Close") }
-                    }
+                // ---- Suggestions (above the docked omnibox) ----
+                var suggestionItems by remember { mutableStateOf<List<com.ferris.browser.ui.aero.AeroSuggestion>>(emptyList()) }
+                LaunchedEffect(omniboxText, omniboxFocused) {
+                    suggestionItems = if (omniboxFocused && omniboxText.isNotBlank() && omniboxText != activeTab?.url) {
+                        val hist = app.db.historyDao().search(omniboxText, 6).map {
+                            com.ferris.browser.ui.aero.AeroSuggestion(it.title.ifBlank { it.url }, it.url, false)
+                        }
+                        val marks = bookmarksState
+                            .filter { it.title.contains(omniboxText, true) || it.url.contains(omniboxText, true) }
+                            .take(3)
+                            .map { com.ferris.browser.ui.aero.AeroSuggestion(it.title.ifBlank { it.url }, it.url, true) }
+                        (marks + hist).distinctBy { it.url }
+                    } else emptyList()
+                }
+                if (omniboxFocused && suggestionItems.isNotEmpty()) {
+                    com.ferris.browser.ui.aero.AeroSuggestions(
+                        suggestions = suggestionItems,
+                        onPick = { s ->
+                            omniboxFocused = false
+                            startPageVisible = false
+                            navigate(s.url)
+                        },
+                    )
                 }
 
-                // Bottom bar
-                Surface(tonalElevation = 4.dp) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { activeWebView()?.goBack() }) { Icon(Icons.Filled.ArrowBack, "Back") }
-                        IconButton(onClick = { activeWebView()?.reload() }) { Icon(Icons.Filled.Refresh, "Reload") }
-                        IconButton(onClick = { navigate(settingsState.homepage) }) { Icon(Icons.Filled.Home, "Home") }
-                        IconButton(onClick = { showTabSwitcher = true }) {
-                            BadgedBox(badge = { Badge(containerColor = MaterialTheme.colorScheme.primary) { Text("${tabs.size}") } }) {
-                                Icon(Icons.Filled.Layers, "Tabs")
-                            }
-                        }
-                        IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.Menu, "Menu") }
-                    }
-                }
+                // ---- Docked Aero address bar ----
+                com.ferris.browser.ui.aero.AeroBottomBar(
+                    urlText = omniboxText,
+                    onUrlChange = { omniboxText = it },
+                    onSubmit = {
+                        omniboxFocused = false
+                        startPageVisible = false
+                        navigate(omniboxText)
+                    },
+                    onClear = { omniboxText = "" },
+                    isSecure = omniboxText.startsWith("https://"),
+                    isPrivate = activeTab?.isPrivate == true,
+                    isLoading = activeTab?.isLoading == true,
+                    progress = (activeTab?.progress ?: 0) / 100f,
+                    canGoBack = activeTab?.canGoBack == true,
+                    canGoForward = activeTab?.canGoForward == true,
+                    tabCount = tabs.size,
+                    focusRequester = omniboxFocus,
+                    onFocusChanged = { omniboxFocused = it },
+                    onBack = {
+                        startPageVisible = false
+                        activeWebView()?.goBack()
+                    },
+                    onForward = {
+                        startPageVisible = false
+                        activeWebView()?.goForward()
+                    },
+                    onReload = {
+                        if (activeTab?.isLoading == true) activeWebView()?.stopLoading() else activeWebView()?.reload()
+                    },
+                    onTabs = { showTabSwitcher = true },
+                    onMenu = { showMenu = true },
+                )
             }
 
-            // Tab switcher dialog
+            // ---- Tab switcher overlay ----
             if (showTabSwitcher) {
-                AlertDialog(
-                    onDismissRequest = { showTabSwitcher = false },
-                    title = { Text("Tabs (${tabs.size})${if (tabs.any { it.isPrivate }) " • Private" else ""}") },
-                    text = {
-                        LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
-                            items(tabs) { t ->
-                                Card(Modifier.padding(4.dp).clickable { switchTab(t.id) }) {
-                                    Column(Modifier.padding(8.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            t.favicon?.let { bmp -> Image(bmp.asImageBitmap(), null, Modifier.size(20.dp)) }
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(t.title.ifBlank { t.url }, maxLines = 1, modifier = Modifier.weight(1f))
-                                            IconButton(onClick = { closeTab(t.id) }) { Icon(Icons.Filled.Close, "Close", Modifier.size(18.dp)) }
-                                        }
-                                        Text(t.url, maxLines = 1, style = MaterialTheme.typography.bodySmall)
-                                        if (t.isPrivate) Text("Private", style = MaterialTheme.typography.labelSmall)
-                                    }
+                com.ferris.browser.ui.aero.AeroTabSwitcher(
+                    tabs = tabs.map {
+                        com.ferris.browser.ui.aero.AeroTabItem(
+                            id = it.id,
+                            title = it.title,
+                            url = it.url,
+                            favicon = it.favicon,
+                            isPrivate = it.isPrivate,
+                        )
+                    },
+                    activeId = activeTabId,
+                    onSelect = { switchTab(it); showTabSwitcher = false },
+                    onClose = { closeTab(it) },
+                    onNewTab = {
+                        startPageVisible = true
+                        newTab()
+                        showTabSwitcher = false
+                    },
+                    onNewPrivate = {
+                        startPageVisible = true
+                        newTab(isPrivate = true)
+                        showTabSwitcher = false
+                    },
+                    onUndo = {
+                        val restored = closedStack.removeLastOrNull()
+                        if (restored != null) {
+                            tabs.add(restored)
+                            switchTab(restored.id)
+                        }
+                    },
+                    canUndo = closedStack.isNotEmpty(),
+                    onDone = { showTabSwitcher = false },
+                )
+            }
+
+            // ---- Menu (aero sheet) ----
+            if (showMenu) {
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = "Ferris",
+                    subtitle = "A rust-powered browser · Chrome MV3 extensions",
+                    onDismiss = { showMenu = false },
+                    content = {
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Add, "New tab", onClick = { showMenu = false; startPageVisible = true; newTab() })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.VisibilityOff, "New private tab", onClick = { showMenu = false; startPageVisible = true; newTab(isPrivate = true) })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Star, "Bookmark this page", onClick = { showMenu = false; bookmarkCurrent() })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.History, "History", onClick = { showMenu = false; showHistory = true })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Bookmark, "Bookmarks", onClick = { showMenu = false; showBookmarks = true })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Extension, "Extensions", subtitle = "Chrome MV3 engine", onClick = { showMenu = false; showExtensions = true })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Menu, "Reader mode", onClick = {
+                            showMenu = false
+                            startPageVisible = false
+                            activeWebView()?.let { wv ->
+                                ReaderMode.enable(wv) { html ->
+                                    if (html != null) wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
                                 }
                             }
-                        }
-                    },
-                    confirmButton = {
-                        Row {
-                            TextButton(onClick = { newTab() }) { Text("+ Tab") }
-                            TextButton(onClick = { newTab(isPrivate = true) }) { Text("+ Private") }
-                            if (closedStack.isNotEmpty()) TextButton(onClick = {
-                                val restored = closedStack.removeLastOrNull()
-                                if (restored != null) { tabs.add(restored); switchTab(restored.id) }
-                            }) { Text("Undo close") }
-                            TextButton(onClick = { showTabSwitcher = false }) { Text("Done") }
-                        }
-                    }
-                )
-            }
-
-            // Main menu
-            if (showMenu) {
-                AlertDialog(
-                    onDismissRequest = { showMenu = false },
-                    title = { Text("Ferris Browser") },
-                    text = {
-                        LazyColumn {
-                            val items = listOf(
-                                "New tab" to { newTab() },
-                                "New private tab" to { newTab(isPrivate = true) },
-                                "Bookmark this page" to { bookmarkCurrent() },
-                                "History" to { showHistory = true },
-                                "Bookmarks" to { showBookmarks = true },
-                                "Extensions (Chrome MV3)" to { showExtensions = true },
-                                "Reader mode" to {
-                                    activeWebView()?.let { wv -> ReaderMode.enable(wv) { html -> if (html != null) wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null) } }
-                                },
-                                "Find in page" to { showFind = true },
-                                "Share" to {
-                                    val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, activeTab?.url ?: "") }
-                                    context.startActivity(Intent.createChooser(i, "Share"))
-                                },
-                                "Settings" to { showSettings = true },
-                            )
-                            items(items) { (label, action) ->
-                                ListItem(headlineContent = { Text(label) }, modifier = Modifier.clickable { showMenu = false; action() })
+                        })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Search, "Find in page", onClick = { showMenu = false; showFind = true })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Share, "Share", onClick = {
+                            showMenu = false
+                            val i = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, activeTab?.url ?: "")
                             }
-                        }
+                            context.startActivity(Intent.createChooser(i, "Share"))
+                        })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Settings, "Settings", onClick = { showMenu = false; showSettings = true })
                     },
-                    confirmButton = { TextButton(onClick = { showMenu = false }) { Text("Close") } }
                 )
             }
 
-            // Extensions manager
+            // ---- Extensions ----
             if (showExtensions) {
-                AlertDialog(
-                    onDismissRequest = { showExtensions = false },
-                    title = { Text("Extensions") },
-                    text = {
-                        Column {
-                            Text("Import a Chrome MV3 .zip extension. Content scripts, popups and chrome.* APIs are supported via the Rust MV3 engine.", style = MaterialTheme.typography.bodySmall)
-                            Spacer(Modifier.height(8.dp))
-                            Button(onClick = { extPicker.launch(arrayOf("application/zip", "application/x-zip-compressed")) }) {
-                                Text("Import .zip extension")
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = "Extensions",
+                    subtitle = "MV3 content scripts, popups and chrome.* APIs",
+                    onDismiss = { showExtensions = false },
+                    content = {
+                        com.ferris.browser.ui.aero.AeroPill(
+                            "Import .zip extension",
+                            icon = Icons.Filled.Add,
+                            filled = true,
+                            onClick = { extPicker.launch(arrayOf("application/zip", "application/x-zip-compressed")) },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Column(Modifier.heightIn(max = 380.dp)) {
+                            androidx.compose.foundation.lazy.LazyColumn {
                                 items(extensionsState) { ext ->
-                                    ListItem(
-                                        headlineContent = { Text(ext.name) },
-                                        supportingContent = { Text("v${ext.version} • ${ext.description}\nPermissions: ${ext.permissionsJson}") },
-                                        trailingContent = {
-                                            Row {
-                                                IconButton(onClick = {
-                                                    popupExtension = ext
-                                                }) { Icon(Icons.Filled.OpenInNew, "Popup") }
-                                                Switch(ext.enabled, onCheckedChange = { enabled ->
-                                                    scope.launch {
-                                                        app.db.extensionDao().setEnabled(ext.id, enabled)
-                                                        extensionsState = app.db.extensionDao().all()
-                                                    }
-                                                })
+                                    com.ferris.browser.ui.aero.AeroRow(
+                                        icon = Icons.Filled.Extension,
+                                        title = ext.name,
+                                        subtitle = "v${ext.version} · ${if (ext.enabled) "enabled" else "disabled"}",
+                                        onClick = { popupExtension = ext },
+                                        trailing = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Switch(
+                                                    checked = ext.enabled,
+                                                    onCheckedChange = { enabled ->
+                                                        scope.launch {
+                                                            app.db.extensionDao().setEnabled(ext.id, enabled)
+                                                            extensionsState = app.db.extensionDao().all()
+                                                        }
+                                                    },
+                                                )
                                                 IconButton(onClick = {
                                                     scope.launch {
                                                         app.db.extensionDao().delete(ext.id)
                                                         try { File(ext.installDir).deleteRecursively() } catch (_: Exception) {}
                                                         extensionsState = app.db.extensionDao().all()
                                                     }
-                                                }) { Icon(Icons.Filled.Delete, "Remove") }
+                                                }) { Icon(Icons.Filled.Delete, "Remove", tint = p.textSecondary) }
                                             }
-                                        }
+                                        },
                                     )
                                 }
-                                if (extensionsState.isEmpty()) item { Text("No extensions installed. Try the bundled samples in /extensions.") }
-                            }
-                        }
-                    },
-                    confirmButton = { TextButton(onClick = { showExtensions = false }) { Text("Done") } }
-                )
-            }
-
-            // Extension popup bottom sheet
-            popupExtension?.let { ext ->
-                ModalBottomSheet(onDismissRequest = { popupExtension = null }) {
-                    if (ext.popupPath.isNotEmpty()) {
-                        AndroidView(
-                            factory = { ctx ->
-                                WebView(ctx).apply {
-                                    settings.javaScriptEnabled = true
-                                    settings.domStorageEnabled = true
-                                    addJavascriptInterface(app.chromeBridge, "FerrisBridge")
-                                    val html = app.extensionEngine.readResource(ext.id, ext.popupPath, extensionsState) ?: "<p>Popup not found</p>"
-                                    loadDataWithBaseURL("ferris-extension://${ext.id}/${ext.popupPath}", html, "text/html", "utf-8", null)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().height(320.dp)
-                        )
-                    } else {
-                        Text("This extension has no popup (action.default_popup).", Modifier.padding(16.dp))
-                    }
-                    Spacer(Modifier.height(16.dp))
-                }
-            }
-
-            // History
-            if (showHistory) {
-                AlertDialog(
-                    onDismissRequest = { showHistory = false },
-                    title = { Text("History") },
-                    text = {
-                        LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                            items(historyState) { h ->
-                                ListItem(
-                                    headlineContent = { Text(h.title.ifBlank { h.url }) },
-                                    supportingContent = { Text(h.url) },
-                                    trailingContent = {
-                                        IconButton(onClick = {
-                                            scope.launch { app.db.historyDao().delete(h.url); historyState = app.db.historyDao().recent(100) }
-                                        }) { Icon(Icons.Filled.Delete, "Delete") }
-                                    },
-                                    modifier = Modifier.clickable { navigate(h.url); showHistory = false }
-                                )
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        Row {
-                            TextButton(onClick = {
-                                scope.launch { app.db.historyDao().clearAll(); historyState = emptyList() }
-                            }) { Text("Clear all") }
-                            TextButton(onClick = { showHistory = false }) { Text("Close") }
-                        }
-                    }
-                )
-            }
-
-            // Bookmarks
-            if (showBookmarks) {
-                AlertDialog(
-                    onDismissRequest = { showBookmarks = false },
-                    title = { Text("Bookmarks") },
-                    text = {
-                        LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                            items(bookmarksState) { b ->
-                                ListItem(
-                                    headlineContent = { Text(b.title) },
-                                    supportingContent = { Text(b.url) },
-                                    trailingContent = {
-                                        IconButton(onClick = {
-                                            scope.launch { app.db.bookmarkDao().delete(b.id); bookmarksState = app.db.bookmarkDao().all() }
-                                        }) { Icon(Icons.Filled.Delete, "Delete") }
-                                    },
-                                    modifier = Modifier.clickable { navigate(b.url); showBookmarks = false }
-                                )
-                            }
-                            if (bookmarksState.isEmpty()) item { Text("No bookmarks yet. Use Ctrl+D or the menu.") }
-                        }
-                    },
-                    confirmButton = { TextButton(onClick = { showBookmarks = false }) { Text("Close") } }
-                )
-            }
-
-            // Settings
-            if (showSettings) {
-                AlertDialog(
-                    onDismissRequest = { showSettings = false },
-                    title = { Text("Settings") },
-                    text = {
-                        LazyColumn(Modifier.heightIn(max = 480.dp)) {
-                            item {
-                                Text("Search engine template (%s = query)", style = MaterialTheme.typography.labelMedium)
-                                var tpl by remember { mutableStateOf(settingsState.searchTemplate) }
-                                OutlinedTextField(tpl, { tpl = it }, Modifier.fillMaxWidth(), singleLine = true)
-                                Button(onClick = { scope.launch { app.settings.setSearchTemplate(tpl) } }) { Text("Save") }
-                                Spacer(Modifier.height(8.dp))
-                                Text("Homepage", style = MaterialTheme.typography.labelMedium)
-                                var home by remember { mutableStateOf(settingsState.homepage) }
-                                OutlinedTextField(home, { home = it }, Modifier.fillMaxWidth(), singleLine = true)
-                                Button(onClick = { scope.launch { app.settings.setHomepage(home) } }) { Text("Save") }
-                            }
-                            item {
-                                SettingSwitch("JavaScript", settingsState.jsEnabled) { scope.launch { app.settings.setJsEnabled(it) } }
-                                SettingSwitch("Desktop user-agent", settingsState.desktopUa) { scope.launch { app.settings.setDesktopUa(it) } }
-                                SettingSwitch("Ad & tracker blocker (Rust)", settingsState.blockerEnabled) { scope.launch { app.settings.setBlocker(it) } }
-                                SettingSwitch("Cosmetic ad hiding", settingsState.cosmeticHiding) { scope.launch { app.settings.setCosmetic(it) } }
-                                SettingSwitch("HTTPS-First upgrade", settingsState.httpsFirst) { scope.launch { app.settings.setHttpsFirst(it) } }
-                                SettingSwitch("Extension injection", settingsState.extensionInjection) { scope.launch { app.settings.setExtensionInjection(it) } }
-                                SettingSwitch("Clear history on exit", settingsState.clearHistoryOnExit) { scope.launch { app.settings.setClearOnExit(it) } }
-                            }
-                            item {
-                                Text("Theme", style = MaterialTheme.typography.labelMedium)
-                                Row {
-                                    listOf("system", "light", "dark").forEach { mode ->
-                                        FilterChip(mode == settingsState.darkMode, { scope.launch { app.settings.setDarkMode(mode) } }, { Text(mode) })
-                                        Spacer(Modifier.width(4.dp))
+                                if (extensionsState.isEmpty()) {
+                                    item {
+                                        Text(
+                                            "No extensions yet. Zip one of the samples from /extensions and import it here.",
+                                            color = p.textSecondary,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(8.dp),
+                                        )
                                     }
                                 }
-                                Text("Rust core: v${try { FerrisNative.nativeVersion() } catch (_: Exception) { "dev (no .so)" }}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     },
-                    confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } }
+                )
+            }
+
+            // ---- Extension popup ----
+            popupExtension?.let { ext ->
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = ext.name,
+                    subtitle = "popup",
+                    onDismiss = { popupExtension = null },
+                    content = {
+                        if (ext.popupPath.isNotEmpty()) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        addJavascriptInterface(app.chromeBridge, "FerrisBridge")
+                                        val html = app.extensionEngine.readResource(ext.id, ext.popupPath, extensionsState) ?: "<p>Popup not found</p>"
+                                        loadDataWithBaseURL("ferris-extension://${ext.id}/${ext.popupPath}", html, "text/html", "utf-8", null)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().height(320.dp)
+                            )
+                        } else {
+                            Text("This extension has no popup (action.default_popup).", color = p.textSecondary, fontSize = 13.sp)
+                        }
+                    },
+                )
+            }
+
+            // ---- History ----
+            if (showHistory) {
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = "History",
+                    subtitle = "${historyState.size} entries",
+                    onDismiss = { showHistory = false },
+                    content = {
+                        Column(Modifier.heightIn(max = 420.dp)) {
+                            androidx.compose.foundation.lazy.LazyColumn {
+                                items(historyState) { h ->
+                                    com.ferris.browser.ui.aero.AeroRow(
+                                        icon = Icons.Filled.History,
+                                        title = h.title.ifBlank { h.url },
+                                        subtitle = h.url,
+                                        onClick = { showHistory = false; startPageVisible = false; navigate(h.url) },
+                                        trailing = {
+                                            IconButton(onClick = {
+                                                scope.launch {
+                                                    app.db.historyDao().delete(h.url)
+                                                    historyState = app.db.historyDao().recent(100)
+                                                }
+                                            }) { Icon(Icons.Filled.Delete, "Delete", tint = p.textSecondary) }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        com.ferris.browser.ui.aero.AeroPill("Clear all", onClick = {
+                            scope.launch {
+                                app.db.historyDao().clearAll()
+                                historyState = emptyList()
+                            }
+                        })
+                    },
+                )
+            }
+
+            // ---- Bookmarks ----
+            if (showBookmarks) {
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = "Bookmarks",
+                    subtitle = "${bookmarksState.size} saved",
+                    onDismiss = { showBookmarks = false },
+                    content = {
+                        Column(Modifier.heightIn(max = 420.dp)) {
+                            androidx.compose.foundation.lazy.LazyColumn {
+                                items(bookmarksState) { b ->
+                                    com.ferris.browser.ui.aero.AeroRow(
+                                        icon = Icons.Filled.Star,
+                                        title = b.title.ifBlank { b.url },
+                                        subtitle = b.url,
+                                        onClick = { showBookmarks = false; startPageVisible = false; navigate(b.url) },
+                                        trailing = {
+                                            IconButton(onClick = {
+                                                scope.launch {
+                                                    app.db.bookmarkDao().delete(b.id)
+                                                    bookmarksState = app.db.bookmarkDao().all()
+                                                }
+                                            }) { Icon(Icons.Filled.Delete, "Delete", tint = p.textSecondary) }
+                                        },
+                                    )
+                                }
+                                if (bookmarksState.isEmpty()) {
+                                    item { Text("No bookmarks yet — tap ☆ from the menu.", color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(8.dp)) }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+
+            // ---- Settings ----
+            if (showSettings) {
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = "Settings",
+                    subtitle = "Engine, privacy and appearance",
+                    onDismiss = { showSettings = false },
+                    content = {
+                        Column(Modifier.heightIn(max = 460.dp)) {
+                            androidx.compose.foundation.lazy.LazyColumn {
+                                item {
+                                    com.ferris.browser.ui.aero.AeroSectionTitle("Search")
+                                    var tpl by remember { mutableStateOf(settingsState.searchTemplate) }
+                                    BasicTextField(
+                                        value = tpl,
+                                        onValueChange = { tpl = it },
+                                        singleLine = true,
+                                        textStyle = androidx.compose.ui.text.TextStyle(color = p.textPrimary, fontSize = 13.sp),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(p.aqua),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = if (p.isDark) 0.10f else 0.55f))
+                                            .padding(12.dp),
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    var home by remember { mutableStateOf(settingsState.homepage) }
+                                    BasicTextField(
+                                        value = home,
+                                        onValueChange = { home = it },
+                                        singleLine = true,
+                                        textStyle = androidx.compose.ui.text.TextStyle(color = p.textPrimary, fontSize = 13.sp),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(p.aqua),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = if (p.isDark) 0.10f else 0.55f))
+                                            .padding(12.dp),
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    com.ferris.browser.ui.aero.AeroPill("Save", filled = true, onClick = {
+                                        scope.launch {
+                                            app.settings.setSearchTemplate(tpl)
+                                            app.settings.setHomepage(home)
+                                        }
+                                    })
+                                    Spacer(Modifier.height(14.dp))
+                                    com.ferris.browser.ui.aero.AeroSectionTitle("Privacy & engine")
+                                }
+                                item {
+                                    SettingSwitch("JavaScript", settingsState.jsEnabled) { scope.launch { app.settings.setJsEnabled(it) } }
+                                    SettingSwitch("Desktop user-agent", settingsState.desktopUa) { scope.launch { app.settings.setDesktopUa(it) } }
+                                    SettingSwitch("Ad & tracker blocker (Rust)", settingsState.blockerEnabled) { scope.launch { app.settings.setBlocker(it) } }
+                                    SettingSwitch("Cosmetic ad hiding", settingsState.cosmeticHiding) { scope.launch { app.settings.setCosmetic(it) } }
+                                    SettingSwitch("HTTPS-First upgrade", settingsState.httpsFirst) { scope.launch { app.settings.setHttpsFirst(it) } }
+                                    SettingSwitch("Extension injection", settingsState.extensionInjection) { scope.launch { app.settings.setExtensionInjection(it) } }
+                                    SettingSwitch("Clear history on exit", settingsState.clearHistoryOnExit) { scope.launch { app.settings.setClearOnExit(it) } }
+                                }
+                                item {
+                                    Spacer(Modifier.height(14.dp))
+                                    com.ferris.browser.ui.aero.AeroSectionTitle("Appearance")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("system", "light", "dark").forEach { mode ->
+                                            com.ferris.browser.ui.aero.AeroPill(
+                                                text = mode,
+                                                filled = mode == settingsState.darkMode,
+                                                onClick = { scope.launch { app.settings.setDarkMode(mode) } },
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(
+                                        "Rust core: v" + (try { FerrisNative.nativeVersion() } catch (_: Exception) { "dev (no .so)" }),
+                                        color = p.textSecondary,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
+                    },
                 )
             }
         }
@@ -720,8 +872,9 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun SettingSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f))
+        val p = com.ferris.browser.ui.aero.LocalAero.current
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), color = p.textPrimary, fontSize = 13.sp)
             Switch(value, onCheckedChange = onChange)
         }
     }

@@ -27,7 +27,12 @@ class FerrisApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        db = Room.databaseBuilder(this, AppDatabase::class.java, "ferris.db").build()
+        db = Room.databaseBuilder(this, AppDatabase::class.java, "ferris.db")
+            .fallbackToDestructiveMigration()
+            // Ferris keeps only history/bookmarks/extensions (tiny tables) and queries them
+            // directly from the UI layer, so main-thread access keeps the UI synchronous.
+            .allowMainThreadQueries()
+            .build()
         settings = SettingsRepository(this)
         extensionEngine = ExtensionEngine(this)
         webViewPool = WebViewPool(this)
