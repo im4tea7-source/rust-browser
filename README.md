@@ -105,6 +105,31 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 🛒 Install straight from the Chrome Web Store
+
+Settings → Extensions → **Install from Chrome Web Store**: paste a store link
+(`https://chromewebstore.google.com/detail/<slug>/<id>`) or a bare 32-character
+id and RRF fetches the signed package itself.
+
+The store hands out **CRX3** files, so the install path is a real verification
+pipeline, not a rename:
+
+| Step | Where | What it does |
+| --- | --- | --- |
+| 1 | `rust/src/webstore.rs` | Recognises store URLs (new + legacy shapes), validates the id alphabet `a–p`, builds the update-check URL |
+| 2 | `WebStoreInstaller` | Downloads the CRX with a Chrome UA, tries several store endpoint profiles |
+| 3 | `Crx3.parse` | Splits magic/version/header/payload, reads the protobuf `CrxFileHeader` |
+| 4 | `Crx3.verify` | **identity**: `SHA-256(publicKey)[0..16] → a–p` must equal the requested id (and the `crx_id` inside `SignedData`); **integrity**: `SHA256withRSA` over `"CRX3 SignedData\0" \| len \| signed_header_data \| zip` |
+| 5 | `ExtensionEngine` | Only then is the zip payload extracted and the MV3 manifest parsed by Rust |
+
+A package that fails either check is never unpacked. `Install .zip / .crx file`
+uses the same verifier for side-loaded CRX files.
+
+> **Network caveat:** some networks/regions get an empty `HTTP 204` from
+> `clients2.google.com` (Google declines to serve the package). RRF reports that
+> clearly and suggests downloading the `.crx` on a PC and importing it — same
+> verified pipeline, no store request.
+
 ### 📦 Bundled sample extensions (`extensions/`)
 - **Ferris Dark Reader** — CSS+JS injection, `chrome.storage`
 - **Ferris AdBlock** — CSS-only cosmetic blocking

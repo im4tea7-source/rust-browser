@@ -585,6 +585,33 @@
     </div>
   </div>
 
+<h1 style="margin-top:46px">🛒 Chrome Web Store — installed directly</h1>
+<p class="sub">Paste a store link, RRF fetches the signed CRX3 and verifies it before a single file is unpacked.</p>
+<div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:18px 20px; margin:14px 0; overflow-x:auto">
+<pre style="margin:0; color:#bfe6ff; font:12.5px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">
+store link ──▶ rust: id + update-check URL
+            ──▶ GET clients2.google.com  (CRX3)
+            ──▶ header protobuf ─┬─ publicKey ──▶ SHA-256[0..16] ──▶ <b style="color:#8ef0c3">id must match</b>
+                                 └─ signature ──▶ RSA-SHA256 over
+                                    "CRX3 SignedData\0" | len | signed_header_data | zip
+            ──▶ zip payload ──▶ Rust MV3 manifest parse ──▶ installed
+</pre>
+</div>
+<div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+  <div class="tcard" style="background:linear-gradient(180deg,#143D2B,#082016); color:#DFFFEE">
+    <div class="tname">identity</div><div class="t3d">key → extension id</div><div class="tsub" style="color:#A7E8C6">SHA-256 of the publisher key</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#143D2B,#082016); color:#DFFFEE">
+    <div class="tname">integrity</div><div class="t3d">RSA-SHA256</div><div class="tsub" style="color:#A7E8C6">tampered package is rejected</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#143D2B,#082016); color:#DFFFEE">
+    <div class="tname">.crx import</div><div class="t3d">side-load fallback</div><div class="tsub" style="color:#A7E8C6">same verifier, no store request</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#3A2416,#1A0F08); color:#FFE0C0">
+    <div class="tname">HTTP 204</div><div class="t3d">network caveat</div><div class="tsub" style="color:#F0C09A">store refuses some networks</div>
+  </div>
+</div>
+<p class="sub" style="margin-top:14px"><b>Tests:</b> <code>Crx3Test</code> builds real CRX3 containers in-process (RSA keypair + protobuf header + zip) and asserts parse, id derivation, valid signature, tampered payload, wrong id and corrupted signature — all on the JVM in CI.</p>
 <h1 style="margin-top:46px">⚙️ MV3 service workers — the message bus</h1>
 <p class="sub">Extensions no longer stop at content scripts: each one gets a hidden WebView running its <code>background.service_worker</code>, with a <code>chrome.*</code> shim and a real bus in both directions.</p>
 <div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:18px 20px; margin:14px 0; overflow-x:auto">
