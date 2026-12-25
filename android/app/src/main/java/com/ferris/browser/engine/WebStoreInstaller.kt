@@ -77,7 +77,7 @@ class WebStoreInstaller(
             register(bytes, id, parsedOverride = parsed)
         }
 
-    private fun register(
+    private suspend fun register(
         crx: ByteArray,
         storeId: String,
         parsedOverride: Crx3? = null,
