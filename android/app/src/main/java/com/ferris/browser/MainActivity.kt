@@ -126,6 +126,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             FerrisTheme(darkMode = settingsState.darkMode, accentSeed = settingsState.accentSeed) {
+                // Aero Day is a bright surface: force dark system-bar icons, and vice versa.
+                val aeroPalette = com.ferris.browser.ui.aero.LocalAero.current
+                androidx.compose.runtime.SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = !aeroPalette.isDark
+                    controller.isAppearanceLightNavigationBars = !aeroPalette.isDark
+                }
                 BrowserScreen()
             }
         }
@@ -347,6 +354,14 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val p = com.ferris.browser.ui.aero.LocalAero.current
         val omniboxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        // Dismiss the IME and drop focus so the page is fully visible again.
+        val hideKeyboard = {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+            omniboxFocused = false
+        }
         var startPageVisible by remember { mutableStateOf(true) }
 
         // Any full-screen overlay pauses the animated atmosphere (saves fill-rate).
@@ -535,7 +550,7 @@ class MainActivity : ComponentActivity() {
                     com.ferris.browser.ui.aero.AeroSuggestions(
                         suggestions = suggestionItems,
                         onPick = { s ->
-                            omniboxFocused = false
+                            hideKeyboard()
                             startPageVisible = false
                             navigate(s.url)
                         },
@@ -547,7 +562,7 @@ class MainActivity : ComponentActivity() {
                     urlText = omniboxText,
                     onUrlChange = { omniboxText = it },
                     onSubmit = {
-                        omniboxFocused = false
+                        hideKeyboard()
                         startPageVisible = false
                         navigate(omniboxText)
                     },
