@@ -83,7 +83,7 @@ fun AeroStartPage(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFFB9F6FF),
+                        androidx.compose.ui.graphics.lerp(Color.White, p.aqua, 0.45f),
                         p.aqua,
                         p.deep,
                     ),

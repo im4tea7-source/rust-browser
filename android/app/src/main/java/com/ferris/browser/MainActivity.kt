@@ -125,7 +125,11 @@ class MainActivity : ComponentActivity() {
         tabs.add(first); activeTabId = first.id; omniboxText = first.url
 
         setContent {
-            FerrisTheme(darkMode = settingsState.darkMode, accentSeed = settingsState.accentSeed) {
+            FerrisTheme(
+                darkMode = settingsState.darkMode,
+                accentSeed = settingsState.accentSeed,
+                themeId = settingsState.themeId,
+            ) {
                 // Aero Day is a bright surface: force dark system-bar icons, and vice versa.
                 val aeroPalette = com.ferris.browser.ui.aero.LocalAero.current
                 androidx.compose.runtime.SideEffect {
@@ -570,7 +574,7 @@ class MainActivity : ComponentActivity() {
                     isSecure = omniboxText.startsWith("https://"),
                     isPrivate = activeTab?.isPrivate == true,
                     isLoading = activeTab?.isLoading == true,
-                    progress = (activeTab?.progress ?: 0) / 100f,
+                    progressProvider = { (activeTab?.progress ?: 0) / 100f },
                     canGoBack = activeTab?.canGoBack == true,
                     canGoForward = activeTab?.canGoForward == true,
                     tabCount = tabs.size,
@@ -831,7 +835,7 @@ class MainActivity : ComponentActivity() {
                     subtitle = "Engine, privacy and appearance",
                     onDismiss = { showSettings = false },
                     content = {
-                        Column(Modifier.heightIn(max = 460.dp)) {
+                        Column(Modifier.heightIn(max = 520.dp)) {
                             androidx.compose.foundation.lazy.LazyColumn {
                                 item {
                                     com.ferris.browser.ui.aero.AeroSectionTitle("Search")
@@ -882,8 +886,20 @@ class MainActivity : ComponentActivity() {
                                     SettingSwitch("Clear history on exit", settingsState.clearHistoryOnExit) { scope.launch { app.settings.setClearOnExit(it) } }
                                 }
                                 item {
-                                    Spacer(Modifier.height(14.dp))
-                                    com.ferris.browser.ui.aero.AeroSectionTitle("Appearance")
+                                    Spacer(Modifier.height(16.dp))
+                                    com.ferris.browser.ui.aero.AeroSectionTitle("Themes")
+                                    Text(
+                                        "12 skins · tap to apply instantly",
+                                        color = p.textSecondary,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(bottom = 8.dp),
+                                    )
+                                    com.ferris.browser.ui.aero.AeroThemePicker(
+                                        currentId = settingsState.themeId,
+                                        onPick = { id -> scope.launch { app.settings.setTheme(id) } },
+                                    )
+                                    Spacer(Modifier.height(16.dp))
+                                    com.ferris.browser.ui.aero.AeroSectionTitle("Light / dark (adaptive themes)")
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf("system", "light", "dark").forEach { mode ->
                                             com.ferris.browser.ui.aero.AeroPill(

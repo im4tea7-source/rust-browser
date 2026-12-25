@@ -95,6 +95,7 @@ fun AeroSheet(
                 .padding(horizontal = 10.dp)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
             corner = 30.dp,
+            elevated = false,   // animated sheet: no RenderNode shadow on every frame
         ) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
                 Text(title, color = p.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold)
@@ -264,6 +265,7 @@ private fun TabCard(
         modifier = Modifier.heightIn(min = 118.dp),
         corner = 22.dp,
         tint = if (active) p.aqua.copy(alpha = if (p.isDark) 0.28f else 0.42f) else null,
+        elevated = false,   // scrolling grid
         onClick = onSelect,
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {

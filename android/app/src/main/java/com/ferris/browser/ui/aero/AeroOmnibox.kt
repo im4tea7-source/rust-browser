@@ -77,7 +77,7 @@ fun AeroBottomBar(
     isSecure: Boolean,
     isPrivate: Boolean,
     isLoading: Boolean,
-    progress: Float,
+    progressProvider: () -> Float,
     canGoBack: Boolean,
     canGoForward: Boolean,
     tabCount: Int,
@@ -102,7 +102,7 @@ fun AeroBottomBar(
     ) {
         GlassCard(Modifier.fillMaxWidth(), corner = 30.dp) {
             Column {
-                if (isLoading) AeroProgress(progress, Modifier.fillMaxWidth())
+                if (isLoading) BarProgress(progressProvider)
 
                 Row(
                     Modifier
@@ -311,6 +311,13 @@ fun AeroBottomBar(
     }
 }
 
+/** Reads the live page progress in its own tiny node, so a 0→100% load only
+ *  recomposes this sliver instead of the whole address bar. */
+@Composable
+private fun BarProgress(progressProvider: () -> Float) {
+    AeroProgress(progressProvider(), Modifier.fillMaxWidth())
+}
+
 /** Glass suggestion list shown directly above the docked omnibox. */
 @Composable
 fun AeroSuggestions(
@@ -320,7 +327,11 @@ fun AeroSuggestions(
 ) {
     val p = aero()
     if (suggestions.isEmpty()) return
-    GlassCard(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), corner = 24.dp) {
+    GlassCard(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        corner = 24.dp,
+        elevated = false,
+    ) {
         androidx.compose.foundation.lazy.LazyColumn(
             Modifier.heightIn(max = 232.dp).padding(vertical = 6.dp)
         ) {

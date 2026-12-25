@@ -10,10 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.ferris.browser.ui.aero.AeroDay
-import com.ferris.browser.ui.aero.AeroNight
 import com.ferris.browser.ui.aero.AeroPalette
+import com.ferris.browser.ui.aero.FerrisThemeSpec
 import com.ferris.browser.ui.aero.LocalAero
+import com.ferris.browser.ui.aero.LocalAeroSpec
+import com.ferris.browser.ui.aero.themeById
 
 // Ferris accent seeds (kept for API compatibility)
 val FerrisSeed = Color(0xFF10B0D6)
@@ -73,17 +74,23 @@ private val AeroShapes = Shapes(
 fun FerrisTheme(
     darkMode: String = "system",
     accentSeed: String = "ferris",
+    themeId: String = "aero-glass",
     content: @Composable () -> Unit,
 ) {
-    val dark = when (darkMode) {
+    val systemDark = when (darkMode) {
         "dark" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-    val palette = if (dark) AeroNight else AeroDay
-    CompositionLocalProvider(LocalAero provides palette) {
+    val spec: FerrisThemeSpec = themeById(themeId)
+    // Fixed themes ignore the system setting; adaptive ones follow it.
+    val palette = spec.night?.let { if (systemDark) it else spec.day } ?: spec.day
+    CompositionLocalProvider(
+        LocalAero provides palette,
+        LocalAeroSpec provides spec,
+    ) {
         MaterialTheme(
-            colorScheme = if (dark) nightScheme(palette) else dayScheme(palette),
+            colorScheme = if (palette.isDark) nightScheme(palette) else dayScheme(palette),
             shapes = AeroShapes,
             content = content,
         )

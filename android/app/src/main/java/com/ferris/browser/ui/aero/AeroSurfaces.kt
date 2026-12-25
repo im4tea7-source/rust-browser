@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -43,6 +44,9 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     corner: Dp = 26.dp,
     tint: Color? = null,
+    // `elevated = false` skips Modifier.shadow (a RenderNode blur): use it for
+    // anything that scrolls or animates in, where the shadow costs frames.
+    elevated: Boolean = true,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -66,14 +70,28 @@ fun GlassCard(
             1f to Color.Transparent,
         )
     }
+    val raised = if (elevated) {
+        Modifier.shadow(
+            elevation = if (p.isDark) 12.dp else 10.dp,
+            shape = shape,
+            ambientColor = p.glassShadow,
+            spotColor = p.glassShadow,
+        )
+    } else {
+        // Cheap depth: a hairline dark rim instead of a blurred shadow.
+        Modifier.drawBehind {
+            drawRoundRect(
+                color = p.glassShadow,
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx()),
+                topLeft = androidx.compose.ui.geometry.Offset(-1.5f, -1.5f),
+                size = androidx.compose.ui.geometry.Size(size.width + 3f, size.height + 3f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f),
+            )
+        }
+    }
     Box(
         modifier
-            .shadow(
-                elevation = if (p.isDark) 12.dp else 10.dp,
-                shape = shape,
-                ambientColor = p.glassShadow,
-                spotColor = p.glassShadow,
-            )
+            .then(raised)
             .clip(shape)
             .background(bodyBrush)
             .border(width = 1.dp, brush = borderBrush, shape = shape)
