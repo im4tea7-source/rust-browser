@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferris Browser — Aero Glass UI Preview</title>
+<style>
+  :root{
+    /* Aero Day (matches AeroDay in AeroTheme.kt) */
+    --sky-top:#DCF3FF; --sky-bottom:#F3FFFA;
+    --blob-a:#67E0F2; --blob-b:#A9EC74; --blob-c:#8E7CFF;
+    --glass-top:rgba(255,255,255,.85); --glass-bottom:rgba(255,255,255,.40);
+    --glass-border:rgba(255,255,255,.95);
+    --text:#062B39; --text-2:#3D6B7C;
+    --aqua:#10B0D6; --lime:#79D957; --deep:#0A3A55; --danger:#DD425B;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{
+    margin:0; padding:28px 18px 48px;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:#0a1620; color:#eafbff;
+  }
+  h1{font-size:20px; text-align:center; margin:0 0 4px; font-weight:800; letter-spacing:.3px}
+  .sub{text-align:center; font-size:12px; color:#8fb6c4; margin:0 0 26px}
+  .rack{display:flex; gap:26px; justify-content:center; flex-wrap:wrap; align-items:flex-start}
+  .col{display:flex; flex-direction:column; align-items:center; gap:10px}
+  .cap{font-size:11px; color:#8fb6c4; letter-spacing:.6px; text-transform:uppercase; font-weight:700}
+
+  /* ---------- phone ---------- */
+  .phone{
+    position:relative; width:330px; height:690px; border-radius:42px;
+    padding:8px; background:linear-gradient(160deg,#25414f,#0b1a22 60%);
+    box-shadow:0 30px 60px -20px #000, inset 0 0 0 1px rgba(255,255,255,.10);
+  }
+  .screen{
+    position:relative; width:100%; height:100%; border-radius:35px; overflow:hidden;
+    display:flex; flex-direction:column;
+  }
+  /* atmosphere */
+  .sky{position:absolute; inset:0; background:linear-gradient(var(--sky-top),var(--sky-bottom))}
+  .blob{position:absolute; border-radius:50%; filter:blur(42px); opacity:.55}
+  .b1{width:420px;height:420px; left:-120px; top:-120px; background:var(--blob-a); animation:drift1 22s ease-in-out infinite}
+  .b2{width:360px;height:360px; right:-140px; top:38%; background:var(--blob-c); opacity:.42; animation:drift2 27s ease-in-out infinite}
+  .b3{width:440px;height:440px; left:12%; bottom:-190px; background:var(--blob-b); opacity:.45; animation:drift3 31s ease-in-out infinite}
+  @keyframes drift1{50%{transform:translate(46px,60px) scale(1.08)}}
+  @keyframes drift2{50%{transform:translate(-58px,42px) scale(1.12)}}
+  @keyframes drift3{50%{transform:translate(28px,-52px) scale(1.06)}}
+  .bubble{position:absolute; border-radius:50%; border:1px solid rgba(255,255,255,.55);
+    background:radial-gradient(circle at 32% 28%, rgba(255,255,255,.85), rgba(255,255,255,.10) 58%, rgba(255,255,255,0) 72%);
+    animation:rise linear infinite}
+  @keyframes rise{from{transform:translateY(0)} to{transform:translateY(-760px)}}
+
+  /* status bar */
+  .status{position:relative; display:flex; justify-content:space-between; align-items:center;
+    padding:9px 20px 4px; font-size:11px; font-weight:700; color:var(--text); opacity:.75; z-index:3}
+
+  /* page viewport */
+  .viewport{
+    position:relative; z-index:2; flex:1; margin:4px 8px 0; border-radius:26px;
+    border:1px solid rgba(255,255,255,.65); overflow:hidden;
+    background:linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,.22));
+    display:flex; flex-direction:column; align-items:center; padding:16px 18px;
+  }
+  .ball{position:relative; width:92px; height:92px; border-radius:50%; flex:none;
+    background:radial-gradient(circle at 66% 62%, #B9F6FF 0%, #10B0D6 46%, #0A3A55 100%);
+    box-shadow:0 12px 26px -6px rgba(10,58,85,.55), inset 0 0 0 3px rgba(121,217,87,.45), inset 0 0 0 5px rgba(255,255,255,.55);
+    margin-top:6px;
+  }
+  .ball::after{content:""; position:absolute; left:26%; top:12%; width:44%; height:24%;
+    background:rgba(255,255,255,.68); border-radius:50%; filter:blur(1px)}
+  .wordmark{font-size:30px; font-weight:800; letter-spacing:1px; color:var(--text); margin:12px 0 1px}
+  .tagline{font-size:11px; color:var(--text-2); font-weight:600}
+
+  /* glass primitives */
+  .glass{
+    position:relative; border-radius:26px; overflow:hidden;
+    background:linear-gradient(180deg, var(--glass-top), var(--glass-bottom));
+    border:1px solid var(--glass-border);
+    box-shadow:0 10px 22px -12px rgba(0,43,61,.55);
+  }
+  .glass::before{content:""; position:absolute; inset:0; pointer-events:none;
+    background:linear-gradient(180deg, rgba(255,255,255,.40), rgba(255,255,255,.10) 45%, transparent)}
+
+  .searchpill{width:100%; height:50px; border-radius:26px; margin-top:16px; display:flex; align-items:center;
+    gap:9px; padding:0 17px; font-size:12.5px; font-weight:600; color:var(--text-2)}
+  .searchpill .ic{color:var(--aqua); font-size:14px}
+
+  .section{width:100%; display:flex; align-items:center; justify-content:space-between; margin:18px 0 8px}
+  .section b{font-size:12px; color:var(--text)}
+  .chipmini{font-size:9px; font-weight:700; color:var(--text-2); padding:3px 8px; border-radius:20px;
+    background:rgba(255,255,255,.55); border:1px solid rgba(255,255,255,.8)}
+
+  .tiles{width:100%; display:grid; grid-template-columns:repeat(4,1fr); gap:9px}
+  .tile{border-radius:18px; padding:9px 5px 8px; display:flex; flex-direction:column; align-items:center; gap:6px;
+    background:linear-gradient(180deg, rgba(255,255,255,.78), rgba(255,255,255,.34));
+    border:1px solid rgba(255,255,255,.85); box-shadow:0 6px 14px -10px rgba(0,43,61,.6)}
+  .fav{width:31px; height:31px; border-radius:50%; display:grid; place-items:center; color:#fff;
+    font-size:13px; font-weight:800; border:1px solid rgba(255,255,255,.8);
+    background:linear-gradient(160deg, var(--aqua), var(--lime))}
+  .tile span{font-size:8.5px; font-weight:700; color:var(--text); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
+  .chips{display:flex; gap:6px; margin-top:14px; flex-wrap:wrap; justify-content:center}
+  .chip{font-size:9px; font-weight:600; color:var(--text-2); padding:4px 9px; border-radius:20px;
+    background:rgba(255,255,255,.5); border:1px solid rgba(255,255,255,.75)}
+
+  /* ---------- bottom address bar ---------- */
+  .barwrap{position:relative; z-index:4; padding:6px 12px 10px}
+  .bar{border-radius:30px; padding:7px; display:flex; align-items:center; gap:5px}
+  .progress{height:3px; border-radius:3px 3px 0 0; background:linear-gradient(90deg,var(--aqua),var(--lime)); width:62%; margin:-7px -7px 4px; border-radius:30px 30px 0 0}
+  .round{width:34px; height:34px; border-radius:50%; flex:none; display:grid; place-items:center;
+    font-size:13px; color:var(--text); border:1px solid rgba(255,255,255,.72);
+    background:linear-gradient(180deg, rgba(255,255,255,.62), rgba(255,255,255,.24))}
+  .round.dim{color:rgba(61,107,124,.38); border-color:rgba(255,255,255,.4);
+    background:linear-gradient(180deg, rgba(255,255,255,.20), rgba(255,255,255,.06))}
+  .omnibox{position:relative; flex:1; height:36px; border-radius:22px; display:flex; align-items:center; gap:7px;
+    padding:0 11px; overflow:hidden;
+    background:linear-gradient(180deg, rgba(255,255,255,.88), rgba(255,255,255,.42));
+    border:1px solid rgba(255,255,255,.95)}
+  .omnibox::after{content:""; position:absolute; inset:0;
+    background:linear-gradient(100deg, transparent 20%, rgba(255,255,255,.5) 45%, transparent 70%); pointer-events:none}
+  .lock{font-size:10px; color:var(--aqua)}
+  .url{font-size:11.5px; font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .clear{margin-left:auto; width:17px; height:17px; border-radius:50%; display:grid; place-items:center;
+    font-size:9px; color:var(--text-2); background:rgba(255,255,255,.6); border:1px solid rgba(255,255,255,.85)}
+  .tabwrap{position:relative}
+  .badge{position:absolute; top:-2px; right:-3px; min-width:15px; height:15px; border-radius:20px; display:grid;
+    place-items:center; font-size:8px; font-weight:800; color:#fff; padding:0 4px;
+    background:linear-gradient(180deg,var(--aqua), rgba(16,176,214,.75)); border:1px solid rgba(255,255,255,.85)}
+
+  /* ---------- tab switcher frame ---------- */
+  .tabscreen{position:absolute; inset:0; z-index:9; display:flex; flex-direction:column;
+    padding:20px 16px; background:linear-gradient(180deg, rgba(10,58,85,.72), rgba(10,58,85,.9));
+    color:#eafbff}
+  .tabscreen .blob{opacity:.35}
+  .thead{display:flex; align-items:center; justify-content:space-between; margin-bottom:14px}
+  .thead h2{font-size:22px; margin:0; font-weight:800}
+  .thead p{margin:2px 0 0; font-size:11px; opacity:.7}
+  .pillbtn{font-size:11px; font-weight:700; padding:8px 14px; border-radius:22px; color:#fff;
+    background:linear-gradient(180deg, rgba(16,176,214,.95), rgba(16,176,214,.55));
+    border:1px solid rgba(255,255,255,.4)}
+  .pillbtn.ghost{color:#eafbff; background:linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,.05)); border-color:rgba(255,255,255,.28)}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:10px; flex:1; align-content:start}
+  .tabcard{border-radius:20px; padding:10px; min-height:96px; color:#04212c;
+    background:linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,.55));
+    border:1px solid rgba(255,255,255,.9); box-shadow:0 10px 20px -14px #000}
+  .tabcard.active{background:linear-gradient(180deg, rgba(120,225,245,.92), rgba(16,176,214,.55))}
+  .tabcard .row{display:flex; align-items:center; gap:7px}
+  .tabcard .f{width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.8);display:grid;place-items:center;font-size:10px;flex:none;border:1px solid #fff}
+  .tabcard .t{font-size:10.5px; font-weight:800; line-height:1.2; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
+  .tabcard .u{font-size:8.5px; margin-top:8px; opacity:.65; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .tactions{display:flex; gap:8px; margin-top:14px}
+
+  /* dark phone overrides */
+  .dark{
+    --sky-top:#030F18; --sky-bottom:#06222C;
+    --blob-a:#1A8AA8; --blob-b:#2E8F5C; --blob-c:#4A3AAA;
+    --glass-top:rgba(255,255,255,.17); --glass-bottom:rgba(255,255,255,.04);
+    --glass-border:rgba(255,255,255,.32);
+    --text:#EAFBFF; --text-2:#9CC3CE;
+    --aqua:#3ED8F5; --lime:#A5F076; --deep:#073146; --danger:#FF6E87;
+  }
+  .dark .round{background:linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,.04)); border-color:rgba(255,255,255,.22)}
+  .dark .omnibox{background:linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.05)); border-color:rgba(255,255,255,.30)}
+  .dark .omnibox::after{background:linear-gradient(100deg, transparent 20%, rgba(255,255,255,.10) 45%, transparent 70%)}
+  .dark .glass::before{background:linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.03) 45%, transparent)}
+  .dark .tile{background:linear-gradient(180deg, rgba(255,255,255,.15), rgba(255,255,255,.04)); border-color:rgba(255,255,255,.22)}
+  .dark .chip,.dark .chipmini,.dark .clear{background:rgba(255,255,255,.10); border-color:rgba(255,255,255,.18)}
+  .dark .viewport{background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02)); border-color:rgba(255,255,255,.18)}
+  .dark .searchpill{color:var(--text-2)}
+  .dark .fav{background:linear-gradient(160deg, var(--aqua), #0A3A55)}
+  footer{margin-top:34px; text-align:center; font-size:11px; color:#6d94a3}
+  footer code{color:#a5f076}
+</style>
+</head>
+<body>
+
+<h1>🦀 Ferris Browser — “Aero Glass”</h1>
+<p class="sub">Frutiger Aero, 2026 · aurora + bubbles · frosted glass · docked bottom address bar</p>
+
+<div class="rack">
+
+  <!-- ================= LIGHT ================= -->
+  <div class="col">
+    <div class="cap">Aero Day — start page</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="sky"></div>
+        <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+        <div class="bubble" style="width:22px;height:22px;left:78%;bottom:-30px;animation-duration:19s;animation-delay:-3s"></div>
+        <div class="bubble" style="width:12px;height:12px;left:16%;bottom:-20px;animation-duration:15s;animation-delay:-8s"></div>
+        <div class="bubble" style="width:32px;height:32px;left:56%;bottom:-40px;animation-duration:24s;animation-delay:-14s"></div>
+        <div class="bubble" style="width:9px;height:9px;left:36%;bottom:-15px;animation-duration:13s;animation-delay:-5s"></div>
+
+        <div class="status"><span>9:41</span><span>◍ ◫ ▮</span></div>
+
+        <div class="viewport">
+          <div class="ball"></div>
+          <div class="wordmark">Ferris</div>
+          <div class="tagline">A Rust-powered aero browser</div>
+
+          <div class="glass searchpill"><span class="ic">🔍</span> Search the web with Ferris</div>
+
+          <div class="section"><b>Quick links</b><span class="chipmini">8</span></div>
+          <div class="tiles">
+            <div class="tile"><div class="fav">D</div><span>DuckDuckGo</span></div>
+            <div class="tile"><div class="fav">G</div><span>GitHub</span></div>
+            <div class="tile"><div class="fav">R</div><span>Reddit</span></div>
+            <div class="tile"><div class="fav">Y</div><span>YouTube</span></div>
+            <div class="tile"><div class="fav">H</div><span>Hacker News</span></div>
+            <div class="tile"><div class="fav">M</div><span>MDN</span></div>
+            <div class="tile"><div class="fav">C</div><span>Crates.io</span></div>
+            <div class="tile"><div class="fav">W</div><span>Wikipedia</span></div>
+          </div>
+
+          <div class="chips">
+            <span class="chip">Rust core 1.0.0</span>
+            <span class="chip">MV3 × 3</span>
+          </div>
+        </div>
+
+        <div class="barwrap">
+          <div class="glass bar">
+            <div class="progress"></div>
+            <div class="round">‹</div>
+            <div class="round dim">›</div>
+            <div class="omnibox">
+              <span class="lock">🔒</span>
+              <span class="url">duckduckgo.com</span>
+            </div>
+            <div class="round">⟳</div>
+            <div class="tabwrap"><div class="round">▤</div><div class="badge">3</div></div>
+            <div class="round">•••</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= DARK ================= -->
+  <div class="col">
+    <div class="cap">Aero Night — page + suggestions</div>
+    <div class="phone">
+      <div class="screen dark">
+        <div class="sky"></div>
+        <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+        <div class="bubble" style="width:18px;height:18px;left:70%;bottom:-30px;animation-duration:20s;animation-delay:-6s"></div>
+        <div class="bubble" style="width:28px;height:28px;left:26%;bottom:-40px;animation-duration:26s;animation-delay:-12s"></div>
+
+        <div class="status"><span>21:07</span><span>◍ ◫ ▮</span></div>
+
+        <div class="viewport" style="background:linear-gradient(180deg,#0b1116,#0e1a21); border-color:rgba(255,255,255,.16)">
+          <div style="width:100%;height:100%;display:flex;flex-direction:column;gap:10px;padding-top:4px">
+            <div style="height:9px;width:64%;border-radius:6px;background:rgba(255,255,255,.30)"></div>
+            <div style="height:7px;width:92%;border-radius:6px;background:rgba(255,255,255,.13)"></div>
+            <div style="height:7px;width:86%;border-radius:6px;background:rgba(255,255,255,.13)"></div>
+            <div style="height:80px;border-radius:14px;background:linear-gradient(120deg,rgba(62,216,245,.35),rgba(74,58,170,.35));border:1px solid rgba(255,255,255,.12);margin-top:4px"></div>
+            <div style="height:7px;width:90%;border-radius:6px;background:rgba(255,255,255,.13);margin-top:6px"></div>
+            <div style="height:7px;width:74%;border-radius:6px;background:rgba(255,255,255,.13)"></div>
+            <div style="height:7px;width:83%;border-radius:6px;background:rgba(255,255,255,.10)"></div>
+            <div style="height:7px;width:52%;border-radius:6px;background:rgba(255,255,255,.10)"></div>
+            <div style="flex:1"></div>
+
+            <!-- suggestions above the bottom bar -->
+            <div class="glass" style="border-radius:22px;padding:6px 0;margin-bottom:2px">
+              <div style="display:flex;align-items:center;gap:10px;padding:8px 14px">
+                <span style="color:var(--aqua);font-size:11px">★</span>
+                <div style="min-width:0">
+                  <div style="font-size:11.5px;font-weight:700;color:var(--text)">Rust Programming Language</div>
+                  <div style="font-size:9px;color:var(--text-2)">rust-lang.org</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;padding:8px 14px">
+                <span style="color:var(--aqua);font-size:11px">🕘</span>
+                <div style="min-width:0">
+                  <div style="font-size:11.5px;font-weight:700;color:var(--text)">rust-browser — GitHub</div>
+                  <div style="font-size:9px;color:var(--text-2)">github.com/im4tea7-source/rust-browser</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="barwrap">
+          <div class="glass bar">
+            <div class="progress" style="width:100%"></div>
+            <div class="round">‹</div>
+            <div class="round">›</div>
+            <div class="omnibox">
+              <span class="lock">🔒</span>
+              <span class="url">rust-lang.org</span>
+              <span class="clear">✕</span>
+            </div>
+            <div class="round">✕</div>
+            <div class="tabwrap"><div class="round">▤</div><div class="badge">5</div></div>
+            <div class="round">•••</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= TABS ================= -->
+  <div class="col">
+    <div class="cap">Aero Night — tab switcher</div>
+    <div class="phone">
+      <div class="screen dark">
+        <div class="sky"></div>
+        <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+
+        <div class="status"><span>21:09</span><span>◍ ◫ ▮</span></div>
+
+        <div class="tabscreen">
+          <div class="thead">
+            <div>
+              <h2>Tabs</h2>
+              <p>5 open · private</p>
+            </div>
+            <div class="pillbtn">Done</div>
+          </div>
+          <div class="grid2">
+            <div class="tabcard active">
+              <div class="row"><div class="f">🦀</div><div class="t">Rust Programming Language</div></div>
+              <div class="u">rust-lang.org</div>
+            </div>
+            <div class="tabcard">
+              <div class="row"><div class="f">◆</div><div class="t">rust-browser — GitHub</div></div>
+              <div class="u">github.com/im4tea7-source</div>
+            </div>
+            <div class="tabcard">
+              <div class="row"><div class="f">◍</div><div class="t">Chrome Extensions MV3 docs</div></div>
+              <div class="u">developer.chrome.com</div>
+            </div>
+            <div class="tabcard">
+              <div class="row"><div class="f">▤</div><div class="t">Hacker News</div></div>
+              <div class="u">news.ycombinator.com</div>
+            </div>
+            <div class="tabcard">
+              <div class="row"><div class="f">🕶</div><div class="t">Private tab</div></div>
+              <div class="u">duckduckgo.com</div>
+            </div>
+          </div>
+          <div class="tactions">
+            <div class="pillbtn">＋ New tab</div>
+            <div class="pillbtn ghost">🕶 Private</div>
+            <div class="pillbtn ghost">Undo</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<footer>
+  Palette, radii and layout mirror <code>AeroTheme.kt</code> / <code>AeroOmnibox.kt</code> / <code>AeroStartPage.kt</code> in the repo.<br>
+  Install the real thing: <code>github.com/im4tea7-source/rust-browser/releases</code>
+</footer>
+
+</body>
+</html>
