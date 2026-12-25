@@ -117,7 +117,7 @@ fun AeroStartPage(
 
         Spacer(Modifier.height(14.dp))
         Text(
-            "Ferris",
+            "RRF",
             color = p.textPrimary,
             fontSize = 34.sp,
             fontWeight = FontWeight.Bold,
@@ -145,7 +145,7 @@ fun AeroStartPage(
                 Icon(Icons.Filled.Search, null, tint = p.aqua, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "Search the web with Ferris",
+                    "Search the web with RRF",
                     color = p.textSecondary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
@@ -196,7 +196,7 @@ fun AeroStartPage(
 
         Spacer(Modifier.height(24.dp))
         Text(
-            "Ferris Browser · WebView renderer",
+            "RRF Browser · RetroRustFrisbee · Rust core",
             color = p.textSecondary.copy(alpha = 0.7f),
             fontSize = 10.sp,
             textAlign = TextAlign.Center,

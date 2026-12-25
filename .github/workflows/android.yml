@@ -72,17 +72,38 @@ jobs:
         working-directory: android
         run: gradle wrapper --gradle-version 8.11
 
-      - name: Build debug APK
+      - name: Build APKs (debug + signed release, R8 + ABI splits)
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
 
-      - name: Show APK
-        run: ls -lh android/app/build/outputs/apk/debug/
+      - name: Show APKs
+        run: |
+          ls -lh android/app/build/outputs/apk/debug/ || true
+          ls -lh android/app/build/outputs/apk/release/ || true
+
+      - name: Verify release signature
+        run: |
+          set -e
+          APK=$(ls android/app/build/outputs/apk/release/*arm64-v8a*.apk | head -1)
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | head -5
+
+      - name: Collect artifacts with friendly names
+        run: |
+          mkdir -p dist
+          V=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts | head -1)
+          for f in android/app/build/outputs/apk/release/*.apk; do
+            b=$(basename "$f" .apk)                      # app-arm64-v8a-release
+            abi=$(echo "$b" | sed -E 's/^app-(.*)-release$/\1/')
+            cp "$f" "dist/RRF-Browser-$V-$abi.apk"
+          done
+          cp android/app/build/outputs/apk/debug/*.apk dist/RRF-Browser-debug.apk
+          ls -lh dist/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Ferris-Browser-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: rrf-browser-apks
+          path: dist/*.apk
           retention-days: 30
 
   release:
@@ -93,7 +114,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Ferris-Browser-debug-apk
+          name: rrf-browser-apks
           path: apk
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -101,7 +122,11 @@ jobs:
           files: apk/*.apk
           generate_release_notes: true
           body: |
-            **Ferris Browser** — Rust-core Android browser with Chrome MV3 extension support.
+            **RRF Browser** — RetroRustFrisbee Browser. Rust-core Android browser with Chrome MV3 extension support.
 
-            Download the `.apk` below and install it on your device
-            (enable "Install from unknown sources" first).
+            **Which file?** `arm64-v8a` for any phone from ~2017 onward (smallest),
+            `armeabi-v7a` for older 32-bit devices, `universal` if unsure.
+
+            The release APKs are signed with the project key, so they update in place
+            (and you can switch from the debug build once by uninstalling it).
+            Enable "Install from unknown sources" first.

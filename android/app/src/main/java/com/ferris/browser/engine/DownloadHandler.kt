@@ -23,7 +23,7 @@ class DownloadHandler(private val context: Context) {
             addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url))
             addRequestHeader("User-Agent", userAgent)
             setTitle(fileName)
-            setDescription("Downloading via Ferris Browser")
+            setDescription("Downloading via RRF Browser")
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
         }

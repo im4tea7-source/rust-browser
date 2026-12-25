@@ -13,10 +13,28 @@ android {
         applicationId = "com.ferris.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        versionCode = 5
+        versionName = "1.5.0"
+    }
+
+    // Release signing: keystore is committed so CI can produce installable,
+    // in-place-updatable builds. Password can be overridden by env for forks.
+    signingConfigs {
+        create("release") {
+            storeFile = file("../keystore/rrf-release.jks")
+            storePassword = System.getenv("RRF_KEYSTORE_PASS") ?: "rrf-browser-2026"
+            keyAlias = System.getenv("RRF_KEY_ALIAS") ?: "rrf"
+            keyPassword = System.getenv("RRF_KEY_PASS") ?: "rrf-browser-2026"
+        }
+    }
+
+    // Per-ABI APKs: ~1/3 the download of the fat APK. Universal kept for emulators.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
         }
     }
 
@@ -24,6 +42,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {

@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
         // Collect settings + extensions
         // (collectAsState in compose would be cleaner; here we launch coroutines)
         // Initial tab
-        val first = BrowserTab(id = nextTabId++, url = "https://duckduckgo.com", title = "Ferris Start")
+        val first = BrowserTab(id = nextTabId++, url = "https://duckduckgo.com", title = "RRF Start")
         tabs.add(first); activeTabId = first.id; omniboxText = first.url
 
         setContent {
@@ -699,7 +699,7 @@ class MainActivity : ComponentActivity() {
             // ---- Menu (aero sheet) ----
             if (showMenu) {
                 com.ferris.browser.ui.aero.AeroSheet(
-                    title = "Ferris",
+                    title = "RRF Browser",
                     subtitle = "A rust-powered browser · Chrome MV3 extensions",
                     onDismiss = { showMenu = false },
                     content = {

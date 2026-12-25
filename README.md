@@ -1,4 +1,4 @@
-# 🦀 Ferris Browser — Expert Android Web Browser in Rust (with Chrome Extension Support)
+# 🦀 RRF Browser — Expert Android Web Browser in Rust (with Chrome Extension Support)
 
 [![Android CI](https://github.com/im4tea7-source/rust-browser/actions/workflows/android.yml/badge.svg)](https://github.com/im4tea7-source/rust-browser/actions/workflows/android.yml)
 [![Latest APK](https://img.shields.io/badge/download-APK-brightgreen)](https://github.com/im4tea7-source/rust-browser/releases/latest)
@@ -28,7 +28,7 @@ Manifest V3 (MV3) engine** so you can install `.zip` extensions from the Chrome 
 1. Go to **[Releases](https://github.com/im4tea7-source/rust-browser/releases/latest)**
 2. Download `app-debug.apk`
 3. On your phone: allow *"Install unknown apps"* for your browser/file manager, then tap the APK
-4. Open **Ferris Browser** 🦀
+4. Open **RRF Browser** 🦀
 
 Every push to `main` also builds a fresh APK under
 [Actions → Android CI & Release](https://github.com/im4tea7-source/rust-browser/actions)
