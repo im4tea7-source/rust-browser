@@ -1,56 +1,66 @@
 package com.ferris.browser.ui.aero
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Living Frutiger-Aero atmosphere: a sky gradient, three drifting aurora blobs
- * (aqua / lime / violet) and translucent bubbles floating upward.
- * Drawn with a Canvas so it costs no extra views and never blocks the WebView.
+ * Living Frutiger-Aero atmosphere: sky gradient, three drifting aurora blobs and
+ * translucent bubbles.
+ *
+ * Performance notes (this canvas sits behind the whole UI):
+ *  - animation is *throttled* to ~16 fps instead of the display refresh rate, so it
+ *    never competes with the WebView / list scrolling for frame time;
+ *  - bubbles are drawn with flat fills + a rim stroke (no per-bubble radial shaders);
+ *  - [animate] can be switched off while sheets or the tab switcher are open, which
+ *    removes the canvas from the invalidations completely.
  */
 @Composable
-fun AeroBackground(modifier: Modifier = Modifier, bubbles: Boolean = true) {
+fun AeroBackground(
+    modifier: Modifier = Modifier,
+    bubbles: Boolean = true,
+    animate: Boolean = true,
+) {
     val p = aero()
-    val transition = rememberInfiniteTransition(label = "aero-atmosphere")
-    val slow by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(28000, easing = LinearEasing), RepeatMode.Restart),
-        label = "slow",
-    )
-    val fast by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(17000, easing = LinearEasing), RepeatMode.Restart),
-        label = "fast",
-    )
+    var tick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(animate) {
+        if (!animate) return@LaunchedEffect
+        while (true) {
+            delay(62L)                       // ~16 updates/second
+            tick = (tick + 1) % 2048
+        }
+    }
+
+    val t = if (animate) tick / 2048f else 0.28f
+    val angle = t * 2f * Math.PI.toFloat()
+    val angle2 = (t * 1.6f) * 2f * Math.PI.toFloat()
 
     Canvas(modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
 
-        // Sky base
         drawRect(Brush.verticalGradient(listOf(p.skyTop, p.skyBottom)))
 
-        // Aurora blobs
+        // --- aurora blobs (3 large radial fills, kept modest in radius) ---
+        val blobAlpha = if (p.isDark) 0.40f else 0.36f
         fun blob(cx: Float, cy: Float, radius: Float, color: Color) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = if (p.isDark) 0.42f else 0.38f), Color.Transparent),
+                    colors = listOf(color.copy(alpha = blobAlpha), Color.Transparent),
                     center = Offset(cx, cy),
                     radius = radius,
                 ),
@@ -58,44 +68,32 @@ fun AeroBackground(modifier: Modifier = Modifier, bubbles: Boolean = true) {
                 center = Offset(cx, cy),
             )
         }
-        val a = slow * 2f * Math.PI.toFloat()
-        val b = fast * 2f * Math.PI.toFloat()
-        blob(w * (0.22f + 0.14f * sin(a)), h * (0.16f + 0.07f * cos(a)), w * 0.9f, p.blobA)
-        blob(w * (0.86f - 0.12f * sin(b)), h * (0.44f + 0.12f * cos(b)), w * 0.8f, p.blobC)
-        blob(w * (0.5f + 0.22f * cos(a)), h * (0.88f - 0.1f * sin(b)), w * 1.0f, p.blobB)
+        blob(w * (0.24f + 0.13f * sin(angle)), h * (0.16f + 0.06f * cos(angle)), w * 0.68f, p.blobA)
+        blob(w * (0.84f - 0.11f * sin(angle2)), h * (0.46f + 0.11f * cos(angle2)), w * 0.60f, p.blobC)
+        blob(w * (0.50f + 0.18f * cos(angle)), h * (0.86f - 0.08f * sin(angle2)), w * 0.72f, p.blobB)
 
-        // Floating bubbles
+        // --- bubbles (flat fill + rim, no shaders) ---
         if (bubbles) {
-            val count = 18
+            val count = 11
             for (i in 0 until count) {
                 val seed = ((i * 37) % 100) / 100f
                 val seed2 = ((i * 61) % 100) / 100f
-                val r = w * (0.012f + seed2 * 0.055f)
-                val speed = 0.35f + seed * 0.9f
-                val progress = (fast * speed + seed2) % 1f
+                val r = w * (0.012f + seed2 * 0.05f)
+                val speed = 0.35f + seed * 0.85f
+                val progress = (t * speed * 3f + seed2) % 1f
                 val y = h - progress * (h + r * 2f) + r
-                val x = w * (((seed + 0.06f * sin(a + i)) % 1f + 1f) % 1f)
-                val alpha = 0.05f + 0.10f * seed
-                // body
+                val x = w * (((seed + 0.05f * sin(angle + i)) % 1f + 1f) % 1f)
+                val alpha = 0.05f + 0.09f * seed
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = alpha * 1.4f),
-                            p.glassBorder.copy(alpha = alpha * 0.5f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(x - r * 0.3f, y - r * 0.3f),
-                        radius = r * 1.6f,
-                    ),
+                    color = Color.White.copy(alpha = alpha),
                     radius = r,
                     center = Offset(x, y),
                 )
-                // rim
                 drawCircle(
-                    color = p.glassBorder.copy(alpha = alpha),
+                    color = p.glassBorder.copy(alpha = alpha * 1.8f),
                     radius = r,
                     center = Offset(x, y),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = maxOf(1f, r * 0.06f)),
+                    style = Stroke(width = maxOf(1f, r * 0.07f)),
                 )
             }
         }

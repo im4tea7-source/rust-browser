@@ -15,8 +15,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -35,6 +39,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,7 +93,7 @@ fun AeroSheet(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp)
-                .navigationBarsPadding(),
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
             corner = 30.dp,
         ) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
@@ -116,10 +121,19 @@ fun AeroRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val p = aero()
+    val rowShape = remember { RoundedCornerShape(16.dp) }
+    val iconFill = remember(danger, p.isDark, p.aqua, p.danger) {
+        Brush.verticalGradient(
+            listOf(
+                (if (danger) p.danger else p.aqua).copy(alpha = if (p.isDark) 0.30f else 0.20f),
+                Color.White.copy(alpha = if (p.isDark) 0.04f else 0.28f),
+            )
+        )
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(rowShape)
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -128,14 +142,7 @@ fun AeroRow(
             Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            (if (danger) p.danger else p.aqua).copy(alpha = if (p.isDark) 0.30f else 0.20f),
-                            Color.White.copy(alpha = if (p.isDark) 0.04f else 0.28f),
-                        )
-                    )
-                )
+                .background(iconFill)
                 .border(1.dp, Color.White.copy(alpha = if (p.isDark) 0.18f else 0.60f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -192,7 +199,7 @@ fun AeroTabSwitcher(
         Column(
             Modifier
                 .fillMaxSize()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

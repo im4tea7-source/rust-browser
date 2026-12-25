@@ -8,11 +8,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +44,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,7 +94,9 @@ fun AeroBottomBar(
     Column(
         Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
+            // Bottom inset = navigation bar OR keyboard, whichever is bigger,
+            // so the omnibox always stays visible above the IME.
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
             .padding(horizontal = 12.dp)
             .padding(bottom = 10.dp, top = 6.dp)
     ) {
@@ -130,46 +140,47 @@ fun AeroBottomBar(
                     }
 
                     // ---- Omnibox pill ----
-                    val pillShape = RoundedCornerShape(22.dp)
+                    val pillShape = remember { RoundedCornerShape(22.dp) }
+                    val pillFill = remember(p.isDark) {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (p.isDark) 0.16f else 0.86f),
+                                Color.White.copy(alpha = if (p.isDark) 0.05f else 0.42f),
+                            )
+                        )
+                    }
+                    val pillBorder = remember(p.isDark, p.aqua) {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (p.isDark) 0.30f else 0.95f),
+                                p.aqua.copy(alpha = 0.25f),
+                            )
+                        )
+                    }
+                    val specular = remember(p.isDark) {
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0f),
+                                Color.White.copy(alpha = if (p.isDark) 0.06f else 0.28f),
+                                Color.White.copy(alpha = 0f),
+                            )
+                        )
+                    }
                     Box(
                         Modifier
                             .weight(1f)
                             .padding(horizontal = 7.dp)
                             .height(40.dp)
                             .clip(pillShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = if (p.isDark) 0.16f else 0.86f),
-                                        Color.White.copy(alpha = if (p.isDark) 0.05f else 0.42f),
-                                    )
-                                )
-                            )
-                            .border(
-                                1.dp,
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = if (p.isDark) 0.30f else 0.95f),
-                                        p.aqua.copy(alpha = 0.25f),
-                                    )
-                                ),
-                                pillShape,
-                            )
+                            .background(pillFill)
+                            .border(1.dp, pillBorder, pillShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { focusRequester.requestFocus() }
                     ) {
                         // specular streak
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0f),
-                                            Color.White.copy(alpha = if (p.isDark) 0.06f else 0.28f),
-                                            Color.White.copy(alpha = 0f),
-                                        )
-                                    )
-                                )
-                        )
+                        Box(Modifier.fillMaxSize().background(specular))
                         Row(
                             Modifier
                                 .fillMaxSize()
@@ -310,8 +321,10 @@ fun AeroSuggestions(
     val p = aero()
     if (suggestions.isEmpty()) return
     GlassCard(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), corner = 24.dp) {
-        Column(Modifier.padding(vertical = 6.dp)) {
-            suggestions.take(6).forEach { s ->
+        androidx.compose.foundation.lazy.LazyColumn(
+            Modifier.heightIn(max = 232.dp).padding(vertical = 6.dp)
+        ) {
+            items(suggestions.take(6), key = { it.url }) { s ->
                 Row(
                     Modifier
                         .fillMaxWidth()

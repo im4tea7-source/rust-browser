@@ -65,19 +65,27 @@ import com.ferris.browser.ui.theme.FerrisTheme
 import kotlinx.coroutines.launch
 import java.io.File
 
-data class BrowserTab(
+/**
+ * One browser tab. Mutable fields are Compose state so the aero chrome
+ * (progress sliver, back/forward enablement, favicon, title) repaints on change
+ * without recomposing the whole screen.
+ */
+class BrowserTab(
     val id: Long,
-    var url: String,
-    var title: String = "",
-    var favicon: Bitmap? = null,
-    var isPrivate: Boolean = false,
-    var isPinned: Boolean = false,
-    var isMuted: Boolean = false,
-    var isLoading: Boolean = false,
-    var progress: Int = 0,
-    var canGoBack: Boolean = false,
-    var canGoForward: Boolean = false,
-)
+    url: String,
+    title: String = "",
+    val isPrivate: Boolean = false,
+) {
+    var url by mutableStateOf(url)
+    var title by mutableStateOf(title)
+    var favicon by mutableStateOf<Bitmap?>(null)
+    var isPinned by mutableStateOf(false)
+    var isMuted by mutableStateOf(false)
+    var isLoading by mutableStateOf(false)
+    var progress by mutableStateOf(0)
+    var canGoBack by mutableStateOf(false)
+    var canGoForward by mutableStateOf(false)
+}
 
 class MainActivity : ComponentActivity() {
     private var nextTabId = 1L
@@ -341,6 +349,17 @@ class MainActivity : ComponentActivity() {
         val omniboxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
         var startPageVisible by remember { mutableStateOf(true) }
 
+        // Any full-screen overlay pauses the animated atmosphere (saves fill-rate).
+        val overlayOpen = showTabSwitcher || showMenu || showSettings || showHistory ||
+            showBookmarks || showExtensions || popupExtension != null || showFind
+
+        // Bookmarks are rebuilt only when the list changes, keeping the start page skippable.
+        val quickLinks = remember(bookmarksState) {
+            bookmarksState.take(8).map {
+                com.ferris.browser.ui.aero.AeroQuickLink(it.title.ifBlank { it.url }, it.url)
+            }
+        }
+
         val extPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
             if (uri != null) {
                 scope.launch {
@@ -360,7 +379,7 @@ class MainActivity : ComponentActivity() {
 
         Box(Modifier.fillMaxSize()) {
             // Living aero atmosphere behind everything
-            com.ferris.browser.ui.aero.AeroBackground(Modifier.fillMaxSize())
+            com.ferris.browser.ui.aero.AeroBackground(Modifier.fillMaxSize(), animate = !overlayOpen)
 
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
 
@@ -422,12 +441,9 @@ class MainActivity : ComponentActivity() {
                                     )
                                 )
                         ) {
-                            com.ferris.browser.ui.aero.AeroBackground(Modifier.fillMaxSize(), bubbles = false)
                             com.ferris.browser.ui.aero.AeroStartPage(
                                 isPrivate = tab?.isPrivate == true,
-                                quickLinks = bookmarksState.take(8).map {
-                                    com.ferris.browser.ui.aero.AeroQuickLink(it.title.ifBlank { it.url }, it.url)
-                                },
+                                quickLinks = quickLinks,
                                 onFocusSearch = {
                                     startPageVisible = false
                                     omniboxFocus.requestFocus()
@@ -496,16 +512,24 @@ class MainActivity : ComponentActivity() {
                 // ---- Suggestions (above the docked omnibox) ----
                 var suggestionItems by remember { mutableStateOf<List<com.ferris.browser.ui.aero.AeroSuggestion>>(emptyList()) }
                 LaunchedEffect(omniboxText, omniboxFocused) {
-                    suggestionItems = if (omniboxFocused && omniboxText.isNotBlank() && omniboxText != activeTab?.url) {
-                        val hist = app.db.historyDao().search(omniboxText, 6).map {
+                    if (!omniboxFocused || omniboxText.isBlank() || omniboxText == activeTab?.url) {
+                        suggestionItems = emptyList()
+                        return@LaunchedEffect
+                    }
+                    // Debounce typing, then query Room off the main thread so the
+                    // omnibox never stutters while the list is scrolling.
+                    kotlinx.coroutines.delay(110)
+                    val q = omniboxText
+                    suggestionItems = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val hist = app.db.historyDao().search(q, 6).map {
                             com.ferris.browser.ui.aero.AeroSuggestion(it.title.ifBlank { it.url }, it.url, false)
                         }
                         val marks = bookmarksState
-                            .filter { it.title.contains(omniboxText, true) || it.url.contains(omniboxText, true) }
+                            .filter { it.title.contains(q, true) || it.url.contains(q, true) }
                             .take(3)
                             .map { com.ferris.browser.ui.aero.AeroSuggestion(it.title.ifBlank { it.url }, it.url, true) }
                         (marks + hist).distinctBy { it.url }
-                    } else emptyList()
+                    }
                 }
                 if (omniboxFocused && suggestionItems.isNotEmpty()) {
                     com.ferris.browser.ui.aero.AeroSuggestions(
@@ -642,7 +666,7 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(10.dp))
                         Column(Modifier.heightIn(max = 380.dp)) {
                             androidx.compose.foundation.lazy.LazyColumn {
-                                items(extensionsState) { ext ->
+                                items(extensionsState, key = { it.id }) { ext ->
                                     com.ferris.browser.ui.aero.AeroRow(
                                         icon = Icons.Filled.Extension,
                                         title = ext.name,
@@ -722,7 +746,7 @@ class MainActivity : ComponentActivity() {
                     content = {
                         Column(Modifier.heightIn(max = 420.dp)) {
                             androidx.compose.foundation.lazy.LazyColumn {
-                                items(historyState) { h ->
+                                items(historyState, key = { it.url }) { h ->
                                     com.ferris.browser.ui.aero.AeroRow(
                                         icon = Icons.Filled.History,
                                         title = h.title.ifBlank { h.url },
@@ -760,7 +784,7 @@ class MainActivity : ComponentActivity() {
                     content = {
                         Column(Modifier.heightIn(max = 420.dp)) {
                             androidx.compose.foundation.lazy.LazyColumn {
-                                items(bookmarksState) { b ->
+                                items(bookmarksState, key = { it.id }) { b ->
                                     com.ferris.browser.ui.aero.AeroRow(
                                         icon = Icons.Filled.Star,
                                         title = b.title.ifBlank { b.url },

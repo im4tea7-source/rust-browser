@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +47,25 @@ fun GlassCard(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val p = aero()
-    val shape = RoundedCornerShape(corner)
+    val shape = remember(corner) { RoundedCornerShape(corner) }
+    val bodyBrush = remember(tint, p.isDark, p.glassTop, p.glassBottom) {
+        Brush.verticalGradient(
+            listOf(
+                tint ?: p.glassTop,
+                (tint?.copy(alpha = 0.55f)) ?: p.glassBottom,
+            )
+        )
+    }
+    val borderBrush = remember(p.glassBorder) {
+        Brush.verticalGradient(listOf(p.glassBorder, p.glassBorder.copy(alpha = 0.22f)))
+    }
+    val sheenBrush = remember(p.isDark) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (p.isDark) 0.10f else 0.40f),
+            0.45f to Color.White.copy(alpha = if (p.isDark) 0.03f else 0.10f),
+            1f to Color.Transparent,
+        )
+    }
     Box(
         modifier
             .shadow(
@@ -56,35 +75,12 @@ fun GlassCard(
                 spotColor = p.glassShadow,
             )
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        tint ?: p.glassTop,
-                        (tint?.copy(alpha = 0.55f)) ?: p.glassBottom,
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(p.glassBorder, p.glassBorder.copy(alpha = 0.22f))
-                ),
-                shape = shape,
-            )
+            .background(bodyBrush)
+            .border(width = 1.dp, brush = borderBrush, shape = shape)
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
     ) {
         // specular sheen on the upper half
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (p.isDark) 0.10f else 0.40f),
-                        0.45f to Color.White.copy(alpha = if (p.isDark) 0.03f else 0.10f),
-                        1f to Color.Transparent,
-                    )
-                )
-        )
+        Box(Modifier.matchParentSize().background(sheenBrush))
         content()
     }
 }
@@ -116,15 +112,14 @@ fun AeroIconButton(
         active -> 0.55f
         else -> if (p.isDark) 0.04f else 0.24f
     }
+    val fill = remember(base, topAlpha, bottomAlpha) {
+        Brush.verticalGradient(listOf(base.copy(alpha = topAlpha), base.copy(alpha = bottomAlpha)))
+    }
     Box(
         modifier
             .size(size)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(base.copy(alpha = topAlpha), base.copy(alpha = bottomAlpha))
-                )
-            )
+            .background(fill)
             .border(1.dp, Color.White.copy(alpha = if (p.isDark) 0.22f else 0.70f), shape)
             .clickable(enabled = enabled) { onClick() }
             .padding(0.dp),
@@ -148,10 +143,11 @@ fun AeroPill(
     val topColor = if (filled) p.aqua.copy(alpha = 0.95f) else Color.White.copy(alpha = if (p.isDark) 0.16f else 0.66f)
     val bottomColor = if (filled) p.aqua.copy(alpha = 0.55f) else Color.White.copy(alpha = if (p.isDark) 0.05f else 0.26f)
     val textColor = if (filled) Color.White else p.textPrimary
+    val fill = remember(filled, p.isDark, p.aqua) { Brush.verticalGradient(listOf(topColor, bottomColor)) }
     Row(
         modifier
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(topColor, bottomColor)))
+            .background(fill)
             .border(1.dp, Color.White.copy(alpha = if (p.isDark) 0.24f else 0.72f), shape)
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 9.dp),
