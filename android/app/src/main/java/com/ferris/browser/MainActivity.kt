@@ -67,6 +67,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.ferris.browser.data.BookmarkEntity
 import com.ferris.browser.data.ExtensionEntity
+import com.ferris.browser.engine.WebViewPool
 import com.ferris.browser.data.HistoryEntity
 import com.ferris.browser.engine.DownloadHandler
 import com.ferris.browser.engine.ReaderMode
