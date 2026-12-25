@@ -585,6 +585,32 @@
     </div>
   </div>
 
+<h1 style="margin-top:46px">⚙️ MV3 service workers — the message bus</h1>
+<p class="sub">Extensions no longer stop at content scripts: each one gets a hidden WebView running its <code>background.service_worker</code>, with a <code>chrome.*</code> shim and a real bus in both directions.</p>
+<div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:18px 20px; margin:14px 0; overflow-x:auto">
+<pre style="margin:0; color:#bfe6ff; font:12.5px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">
+page   ──runtime.sendMessage──▶  Kotlin  ──__rrfWorkerDispatch──▶  worker
+page   ◀──__rrfChromeResolve──   Kotlin  ◀──── reply (post)  ────  worker
+worker ──tabs.sendMessage──▶     Kotlin  ──__rrfChromeDispatch──▶  page
+worker ◀──__rrfWorkerResolve──   Kotlin  ◀──── tabs.reply  ──────  page
+</pre>
+</div>
+<div class="themegrid" style="margin-top:10px; grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+  <div class="tcard" style="background:linear-gradient(180deg,#123C55,#0A1D2A); color:#E7F7FF">
+    <div class="tname">runtime</div><div class="t3d">onInstalled · onStartup</div><div class="tsub" style="color:#A9D8EE">sendMessage · onMessage · getManifest</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#123C55,#0A1D2A); color:#E7F7FF">
+    <div class="tname">storage</div><div class="t3d">local + sync</div><div class="tsub" style="color:#A9D8EE">JSON values · onChanged · per-extension</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#123C55,#0A1D2A); color:#E7F7FF">
+    <div class="tname">tabs</div><div class="t3d">query · sendMessage</div><div class="tsub" style="color:#A9D8EE">create · update · onUpdated · onActivated</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#123C55,#0A1D2A); color:#E7F7FF">
+    <div class="tname">alarms</div><div class="t3d">+ action badges</div><div class="tsub" style="color:#A9D8EE">minute heartbeat · badge text</div>
+  </div>
+</div>
+<p class="sub" style="margin-top:14px"><b>Try it:</b> Settings → Extensions → import <code>session-counter.zip</code>. Every page you open messages the worker, the worker increments persisted storage and pushes a badge + a glass toast back into the page.</p>
+<p class="sub">Protocol tests: <code>node tools/test-shims.mjs</code> → 14 assertions, run in CI before the APK build. Workers are warm 1dp WebViews reconciled by <code>sync()</code>; every request has a timeout so a dead worker can never hang a page.</p>
 <h1 style="margin-top:46px">📦 v1.5.0 — signed release build</h1>
 <p class="sub">Debug builds were 17.6 MB and unminified. The release pipeline now ships per-ABI, R8-minified, signed APKs that update in place.</p>
 <div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
