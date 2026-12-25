@@ -1,7 +1,12 @@
 package com.ferris.browser.engine
 
 import android.content.Context
+import android.webkit.MimeTypeMap
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import androidx.webkit.WebViewAssetLoader
+import com.ferris.browser.engine.ExtensionWorkerHost.Companion.ASSET_DOMAIN
+import java.net.URLDecoder
 import com.ferris.browser.data.ExtensionEntity
 import com.ferris.browser.rust.FerrisNative
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +38,48 @@ import java.util.zip.ZipInputStream
 class ExtensionEngine(private val context: Context) {
 
     fun extensionsDir(): File = File(context.filesDir, "extensions").apply { mkdirs() }
+
+    /**
+     * Extension files served over `https://appassets.androidplatform.net/ext/<id>/<path>`.
+     *
+     * Popups (and the MV3 workers) need a real http(s) origin: relative `<link>`
+     * and `<script src>` tags, `fetch()` and module imports all fail against a
+     * custom scheme or `loadDataWithBaseURL`, which is why popups rendered blank.
+     */
+    val assetLoader: WebViewAssetLoader by lazy {
+        WebViewAssetLoader.Builder()
+            .setDomain(ASSET_DOMAIN)
+            .addPathHandler("/mv3/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler("/ext/", WebViewAssetLoader.PathHandler { path -> handleExtensionPath(path) })
+            .build()
+    }
+
+    /** URL for an extension resource on the asset-loader origin. */
+    fun resourceUrl(ext: ExtensionEntity, relPath: String): String =
+        "https://$ASSET_DOMAIN/ext/${ext.id}/${relPath.trimStart('/')}"
+
+    fun popupUrl(ext: ExtensionEntity): String = resourceUrl(ext, ext.popupPath)
+
+    private fun handleExtensionPath(path: String): WebResourceResponse? {
+        val decoded = runCatching { URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
+        val slash = decoded.indexOf('/')
+        if (slash <= 0) return null
+        val extId = decoded.substring(0, slash)
+        val rel = decoded.substring(slash + 1).ifBlank { "index.html" }
+        val ext = cachedExtensions().firstOrNull { it.id == extId } ?: return null
+        val base = File(ext.installDir)
+        val file = File(base, rel)
+        if (!file.canonicalPath.startsWith(base.canonicalPath) || !file.isFile) return null
+        val mime = MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+        return WebResourceResponse(mime, "utf-8", FileInputStream(file))
+    }
+
+    /** Latest extension list, pushed in by the UI layer (the loader runs off-thread). */
+    @Volatile
+    private var cachedExtensions: List<ExtensionEntity> = emptyList()
+
+    fun cacheExtensions(list: List<ExtensionEntity>) { cachedExtensions = list }
 
     /** Read any bundled asset (shims, store helper) with a small cache. */
     fun asset(path: String): String = assetCache.getOrPut(path) {

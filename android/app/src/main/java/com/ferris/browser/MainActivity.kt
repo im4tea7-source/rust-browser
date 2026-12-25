@@ -91,6 +91,8 @@ class BrowserTab(
     var title by mutableStateOf(title)
     var favicon by mutableStateOf<Bitmap?>(null)
     var isPinned by mutableStateOf(false)
+    /** Whether this tab is showing the aero start page instead of web content. */
+    var startPage by mutableStateOf(true)
     var isMuted by mutableStateOf(false)
     var isLoading by mutableStateOf(false)
     var progress by mutableStateOf(0)
@@ -109,6 +111,7 @@ class MainActivity : ComponentActivity() {
     private var findQuery by mutableStateOf("")
     private var showExtensions by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
+    private var showThemes by mutableStateOf(false)
     private var showHistory by mutableStateOf(false)
     private var showBookmarks by mutableStateOf(false)
     private var popupExtension by mutableStateOf<ExtensionEntity?>(null)
@@ -168,6 +171,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             app.db.extensionDao().all().let {
                 extensionsState = it
+                app.extensionEngine.cacheExtensions(it)
                 workerHost?.sync(it)
             }
         }
@@ -201,6 +205,7 @@ class MainActivity : ComponentActivity() {
         // Keep the hidden 1dp worker container under the Compose hierarchy.
         (findViewById<ViewGroup>(android.R.id.content))?.let { host.attachTo(it) }
         app.chromeBridge.workerHost = host
+        app.extensionEngine.cacheExtensions(extensionsState)
         app.chromeBridge.tabsProvider = { host.tabsJson() }
         app.chromeBridge.manifestProvider = { id ->
             extensionsState.firstOrNull { it.id == id }?.manifestJson ?: "{}"
@@ -306,6 +311,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun themeDisplayName(id: String): String =
+        com.ferris.browser.ui.aero.FerrisThemes.firstOrNull { it.id == id }?.name ?: id
+
+    /** Flip between phone and desktop rendering for every open tab. */
+    private fun setDesktopMode(enabled: Boolean) {
+        scope.launch { app.settings.setDesktopUa(enabled) }
+        settingsState = settingsState.copy(desktopUa = enabled)
+        tabs.forEach { tab ->
+            app.webViewPool.webViewFor(tab.id)?.let { wv ->
+                app.webViewPool.applyMode(wv, settingsState)
+                applyUserAgent(wv, tab.url)
+            }
+        }
+        // Reload so the server sees the new UA immediately.
+        activeTab?.let { tab ->
+            if (!tab.startPage) activeWebView()?.reload()
+        }
+    }
+
     /** Install a store id, record it, refresh the extension list and notify the page. */
     private fun webStoreInstall(id: String, pageUrl: String, done: (Boolean, String) -> Unit) {
         if (id in storeInstallsInFlight) { done(false, "Already installing…"); return }
@@ -344,6 +368,7 @@ class MainActivity : ComponentActivity() {
             if (url.startsWith("http")) url else "https://duckduckgo.com/?q=${url.replace(" ", "+")}"
         }
         tab.url = resolved; omniboxText = resolved
+        tab.startPage = false
         activeWebView()?.let { wv ->
             applyUserAgent(wv, resolved)
             wv.loadUrl(resolved)
@@ -390,6 +415,11 @@ class MainActivity : ComponentActivity() {
         // Ensure WebView exists (hibernated tabs recreate)
         val wv = app.webViewPool.obtain(id, settingsState, app.chromeBridge)
         attachClients(wv, tab)
+        applyUserAgent(wv, tab.url)
+        // A recycled/blank WebView would show nothing until a manual reload.
+        if (!tab.startPage && (wv.url.isNullOrBlank() || wv.url == "about:blank")) {
+            wv.loadUrl(tab.url)
+        }
         showTabSwitcher = false
     }
 
@@ -601,7 +631,10 @@ class MainActivity : ComponentActivity() {
             keyboard?.hide()
             omniboxFocused = false
         }
-        var startPageVisible by remember { mutableStateOf(true) }
+        // Per-tab, so switching tabs shows the right surface immediately
+        // (a global flag left the WebView at alpha 0 until you re-navigated).
+        val startPageVisible = activeTab?.startPage ?: true
+        val setStartPage: (Boolean) -> Unit = { v -> activeTab?.startPage = v }
 
         // Any full-screen overlay pauses the animated atmosphere (saves fill-rate).
         val overlayOpen = showTabSwitcher || showMenu || showSettings || showHistory ||
@@ -639,6 +672,7 @@ class MainActivity : ComponentActivity() {
                         }
                         app.db.extensionDao().upsert(entity)
                         extensionsState = app.db.extensionDao().all()
+                        app.extensionEngine.cacheExtensions(extensionsState)
                         workerHost?.sync(extensionsState)
                         android.widget.Toast.makeText(context, "Installed ${entity.name}", android.widget.Toast.LENGTH_LONG).show()
                     } catch (e: Exception) {
@@ -757,11 +791,11 @@ class MainActivity : ComponentActivity() {
                                 isPrivate = tab?.isPrivate == true,
                                 quickLinks = quickLinks,
                                 onFocusSearch = {
-                                    startPageVisible = false
+                                    setStartPage(false)
                                     omniboxFocus.requestFocus()
                                 },
                                 onOpenLink = { url ->
-                                    startPageVisible = false
+                                    setStartPage(false)
                                     navigate(url)
                                 },
                                 rustVersion = try { FerrisNative.nativeVersion() } catch (_: Exception) { "dev" },
@@ -851,7 +885,7 @@ class MainActivity : ComponentActivity() {
                         suggestions = suggestionItems,
                         onPick = { s ->
                             hideKeyboard()
-                            startPageVisible = false
+                            setStartPage(false)
                             navigate(s.url)
                         },
                     )
@@ -863,7 +897,7 @@ class MainActivity : ComponentActivity() {
                     onUrlChange = { omniboxText = it },
                     onSubmit = {
                         hideKeyboard()
-                        startPageVisible = false
+                        setStartPage(false)
                         navigate(omniboxText)
                     },
                     onClear = { omniboxText = "" },
@@ -877,11 +911,11 @@ class MainActivity : ComponentActivity() {
                     focusRequester = omniboxFocus,
                     onFocusChanged = { omniboxFocused = it },
                     onBack = {
-                        startPageVisible = false
+                        setStartPage(false)
                         activeWebView()?.goBack()
                     },
                     onForward = {
-                        startPageVisible = false
+                        setStartPage(false)
                         activeWebView()?.goForward()
                     },
                     onReload = {
@@ -908,12 +942,12 @@ class MainActivity : ComponentActivity() {
                     onSelect = { switchTab(it); showTabSwitcher = false },
                     onClose = { closeTab(it) },
                     onNewTab = {
-                        startPageVisible = true
+                        setStartPage(true)
                         newTab()
                         showTabSwitcher = false
                     },
                     onNewPrivate = {
-                        startPageVisible = true
+                        setStartPage(true)
                         newTab(isPrivate = true)
                         showTabSwitcher = false
                     },
@@ -936,15 +970,15 @@ class MainActivity : ComponentActivity() {
                     subtitle = "A rust-powered browser · Chrome MV3 extensions",
                     onDismiss = { showMenu = false },
                     content = {
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Add, "New tab", onClick = { showMenu = false; startPageVisible = true; newTab() })
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.VisibilityOff, "New private tab", onClick = { showMenu = false; startPageVisible = true; newTab(isPrivate = true) })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Add, "New tab", onClick = { showMenu = false; newTab() })
+                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.VisibilityOff, "New private tab", onClick = { showMenu = false; newTab(isPrivate = true) })
                         com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Star, "Bookmark this page", onClick = { showMenu = false; bookmarkCurrent() })
                         com.ferris.browser.ui.aero.AeroRow(Icons.Filled.History, "History", onClick = { showMenu = false; showHistory = true })
                         com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Bookmark, "Bookmarks", onClick = { showMenu = false; showBookmarks = true })
                         com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Extension, "Extensions", subtitle = "Chrome MV3 engine", onClick = { showMenu = false; showExtensions = true })
                         com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Menu, "Reader mode", onClick = {
                             showMenu = false
-                            startPageVisible = false
+                            setStartPage(false)
                             activeWebView()?.let { wv ->
                                 ReaderMode.enable(wv) { html ->
                                     if (html != null) wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
@@ -960,11 +994,65 @@ class MainActivity : ComponentActivity() {
                             }
                             context.startActivity(Intent.createChooser(i, "Share"))
                         })
+                        // Phone / desktop rendering switch
+                        com.ferris.browser.ui.aero.AeroRow(
+                            icon = if (settingsState.desktopUa) Icons.Filled.DesktopWindows else Icons.Filled.PhoneAndroid,
+                            title = if (settingsState.desktopUa) "Desktop mode" else "Phone mode",
+                            subtitle = if (settingsState.desktopUa)
+                                "Desktop user agent + full-width layout"
+                            else
+                                "Mobile layout, pages fit the screen",
+                            onClick = { setDesktopMode(!settingsState.desktopUa) },
+                            trailing = {
+                                Switch(
+                                    checked = settingsState.desktopUa,
+                                    onCheckedChange = { setDesktopMode(it) },
+                                )
+                            },
+                        )
+                        com.ferris.browser.ui.aero.AeroRow(
+                            Icons.Filled.Palette,
+                            "Themes",
+                            subtitle = themeDisplayName(settingsState.themeId),
+                            onClick = { showMenu = false; showThemes = true },
+                        )
                         com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Settings, "Settings", onClick = { showMenu = false; showSettings = true })
                     },
                 )
             }
 
+
+            // ---- Themes (its own section, not buried in Settings) ----
+            if (showThemes) {
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = "Themes",
+                    subtitle = "13 skins \u00b7 each with its own light + dark variant",
+                    onDismiss = { showThemes = false },
+                    content = {
+                        com.ferris.browser.ui.aero.AeroThemePicker(
+                            currentId = settingsState.themeId,
+                            onPick = { id -> scope.launch { app.settings.setTheme(id) } },
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        com.ferris.browser.ui.aero.AeroSectionTitle("Appearance")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("system", "light", "dark").forEach { mode ->
+                                com.ferris.browser.ui.aero.AeroPill(
+                                    text = mode,
+                                    filled = mode == settingsState.darkMode,
+                                    onClick = { scope.launch { app.settings.setDarkMode(mode) } },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Applying a theme re-skins the whole app instantly - backdrop, glass, chrome and accents.",
+                            color = p.textSecondary,
+                            fontSize = 11.sp,
+                        )
+                    },
+                )
+            }
             // ---- Extensions ----
             if (showExtensions) {
                 com.ferris.browser.ui.aero.AeroSheet(
@@ -1152,24 +1240,90 @@ class MainActivity : ComponentActivity() {
             popupExtension?.let { ext ->
                 com.ferris.browser.ui.aero.AeroSheet(
                     title = ext.name,
-                    subtitle = "popup",
+                    subtitle = "extension popup",
                     onDismiss = { popupExtension = null },
                     content = {
                         if (ext.popupPath.isNotEmpty()) {
+                            // The popup is served from the asset-loader origin so its
+                            // relative CSS/JS/images resolve; height follows the content.
+                            var popupHeight by remember(ext.id) { mutableStateOf(240.dp) }
+                            val density = androidx.compose.ui.platform.LocalDensity.current
                             AndroidView(
                                 factory = { ctx ->
                                     WebView(ctx).apply {
+                                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
+                                        settings.allowFileAccess = false
+                                        settings.allowContentAccess = false
+                                        settings.useWideViewPort = true
+                                        settings.loadWithOverviewMode = true
+                                        settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
                                         addJavascriptInterface(
                                             com.ferris.browser.engine.PageBridge(app.chromeBridge, this),
                                             "FerrisBridge",
                                         )
-                                        val html = app.extensionEngine.readResource(ext.id, ext.popupPath, extensionsState) ?: "<p>Popup not found</p>"
-                                        loadDataWithBaseURL("ferris-extension://${ext.id}/${ext.popupPath}", html, "text/html", "utf-8", null)
+                                        val shim = "window.__ferrisExtId = " +
+                                            org.json.JSONObject.quote(ext.id) + ";\n" +
+                                            app.extensionEngine.asset("mv3/page-shim.js")
+                                        // chrome.* must exist before the popup's own scripts.
+                                        if (androidx.webkit.WebViewFeature.isFeatureSupported(
+                                                androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT
+                                            )
+                                        ) {
+                                            runCatching {
+                                                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                                                    this,
+                                                    shim,
+                                                    setOf("https://" + com.ferris.browser.engine.ExtensionWorkerHost.ASSET_DOMAIN),
+                                                )
+                                            }
+                                        }
+                                        val loader = app.extensionEngine.assetLoader
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldInterceptRequest(
+                                                view: WebView,
+                                                request: WebResourceRequest,
+                                            ): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
+
+                                            override fun onPageFinished(view: WebView, url: String) {
+                                                // fallback for WebViews without doc-start scripts
+                                                view.evaluateJavascript(shim, null)
+                                                view.evaluateJavascript(
+                                                    "(function(){try{return Math.max(" +
+                                                        "document.documentElement.scrollHeight," +
+                                                        "document.body?document.body.scrollHeight:0);}catch(e){return 0;}})()"
+                                                ) { value ->
+                                                    val px = value?.toFloatOrNull()
+                                                    if (px != null && px > 0f) {
+                                                        val dp = with(density) { px.toDp() }
+                                                        popupHeight = dp.coerceIn(140.dp, 520.dp)
+                                                    }
+                                                }
+                                            }
+
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView,
+                                                request: WebResourceRequest,
+                                            ): Boolean {
+                                                val u = request.url.toString()
+                                                val ownOrigin = "https://" +
+                                                    com.ferris.browser.engine.ExtensionWorkerHost.ASSET_DOMAIN +
+                                                    "/ext/"
+                                                if (u.startsWith(ownOrigin) || u.startsWith("ferris-extension://")) {
+                                                    return false
+                                                }
+                                                // Links in a popup should open as real tabs.
+                                                popupExtension = null
+                                                setStartPage(false)
+                                                newTab(u)
+                                                return true
+                                            }
+                                        }
+                                        loadUrl(app.extensionEngine.popupUrl(ext))
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth().height(320.dp)
+                                modifier = Modifier.fillMaxWidth().height(popupHeight),
                             )
                         } else {
                             Text("This extension has no popup (action.default_popup).", color = p.textSecondary, fontSize = 13.sp)
@@ -1192,7 +1346,7 @@ class MainActivity : ComponentActivity() {
                                         icon = Icons.Filled.History,
                                         title = h.title.ifBlank { h.url },
                                         subtitle = h.url,
-                                        onClick = { showHistory = false; startPageVisible = false; navigate(h.url) },
+                                        onClick = { showHistory = false; setStartPage(false); navigate(h.url) },
                                         trailing = {
                                             IconButton(onClick = {
                                                 scope.launch {
@@ -1230,7 +1384,7 @@ class MainActivity : ComponentActivity() {
                                         icon = Icons.Filled.Star,
                                         title = b.title.ifBlank { b.url },
                                         subtitle = b.url,
-                                        onClick = { showBookmarks = false; startPageVisible = false; navigate(b.url) },
+                                        onClick = { showBookmarks = false; setStartPage(false); navigate(b.url) },
                                         trailing = {
                                             IconButton(onClick = {
                                                 scope.launch {
@@ -1309,28 +1463,15 @@ class MainActivity : ComponentActivity() {
                                 }
                                 item {
                                     Spacer(Modifier.height(16.dp))
-                                    com.ferris.browser.ui.aero.AeroSectionTitle("Themes")
-                                    Text(
-                                        "13 skins · each with its own dark variant · tap to apply",
-                                        color = p.textSecondary,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(bottom = 8.dp),
+                                    // Themes now have their own section (menu -> Themes).
+                                    com.ferris.browser.ui.aero.AeroRow(
+                                        Icons.Filled.Palette,
+                                        "Themes",
+                                        subtitle = themeDisplayName(settingsState.themeId) + " · 13 skins",
+                                        onClick = { showSettings = false; showThemes = true },
                                     )
-                                    com.ferris.browser.ui.aero.AeroThemePicker(
-                                        currentId = settingsState.themeId,
-                                        onPick = { id -> scope.launch { app.settings.setTheme(id) } },
-                                    )
-                                    Spacer(Modifier.height(16.dp))
-                                    com.ferris.browser.ui.aero.AeroSectionTitle("Light / dark (applies to every theme)")
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("system", "light", "dark").forEach { mode ->
-                                            com.ferris.browser.ui.aero.AeroPill(
-                                                text = mode,
-                                                filled = mode == settingsState.darkMode,
-                                                onClick = { scope.launch { app.settings.setDarkMode(mode) } },
-                                            )
-                                        }
-                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    SettingSwitch("Desktop mode", settingsState.desktopUa) { setDesktopMode(it) }
                                     Spacer(Modifier.height(14.dp))
                                     Text(
                                         "Rust core: v" + (try { FerrisNative.nativeVersion() } catch (_: Exception) { "dev (no .so)" }),

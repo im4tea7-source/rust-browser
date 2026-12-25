@@ -585,6 +585,25 @@
     </div>
   </div>
 
+<h1 style="margin-top:46px">🧩 v1.8.0 — tabs, phone/desktop mode, themes, popups</h1>
+<div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
+  <div class="tcard" style="background:linear-gradient(180deg,#1B3A52,#0A1A26); color:#E8F6FF">
+    <div class="tname">Tabs open instantly</div>
+    <div class="tsub" style="color:#A9D6EC; margin-top:6px">The start-page flag was global — a tab tappped from the switcher rendered at <code>alpha 0</code> until you re-navigated. It is per-tab now, and a blank recycled WebView reloads its URL.</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#1B3A52,#0A1A26); color:#E8F6FF">
+    <div class="tname">Phone / desktop switch</div>
+    <div class="tsub" style="color:#A9D6EC; margin-top:6px">Menu → toggle. Phone: mobile UA, pages fit the screen. Desktop: desktop UA + full-width layout. Applies to every open tab and reloads the current one.</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#1B3A52,#0A1A26); color:#E8F6FF">
+    <div class="tname">Themes get their own section</div>
+    <div class="tsub" style="color:#A9D6EC; margin-top:6px">Menu → <b>Themes</b>: full picker, light/dark pills, no scrolling through Settings.</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#1B3A52,#0A1A26); color:#E8F6FF">
+    <div class="tname">Popups render properly</div>
+    <div class="tsub" style="color:#A9D6EC; margin-top:6px">Served from the asset-loader origin so relative CSS/JS resolve, with the <code>chrome.*</code> shim injected at document start and the sheet sizing itself to the content.</div>
+  </div>
+</div>
 <h1 style="margin-top:46px">🛒 Chrome Web Store — installed directly</h1>
 <p class="sub">Paste a store link, RRF fetches the signed CRX3 and verifies it before a single file is unpacked.</p>
 <div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:18px 20px; margin:14px 0; overflow-x:auto">

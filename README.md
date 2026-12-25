@@ -105,6 +105,21 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 🧩 Tabs, rendering modes and popups (v1.8.0)
+
+* **Tabs** — the start-page flag is per tab, so tapping a tab in the switcher
+  shows its page immediately (previously a global flag kept the WebView at
+  `alpha = 0` until you navigated again).
+* **Phone / desktop switch** — menu toggle: phone uses the mobile UA with pages
+  fitted to the screen; desktop uses a desktop UA with full-width layout. Applies
+  to every open tab and reloads the current one.
+* **Themes** — their own section (menu → Themes) instead of being buried at the
+  bottom of Settings.
+* **Extension popups** — served over
+  `https://appassets.androidplatform.net/ext/<id>/<popup>` so relative CSS, JS
+  and images load, with the `chrome.*` shim injected at document start; the
+  sheet measures the popup and sizes itself, and links open as real tabs.
+
 ### 🛒 Install straight from the Chrome Web Store
 
 Settings → Extensions → **Install from Chrome Web Store**: paste a store link

@@ -43,10 +43,7 @@ class WebViewPool(private val context: Context) {
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
             settings.loadsImagesAutomatically = true
-            settings.loadWithOverviewMode = true
-            settings.useWideViewPort = true
-            settings.builtInZoomControls = true
-            settings.displayZoomControls = false
+            applyViewport(settings, prefs)
             settings.mediaPlaybackRequiresUserGesture = false
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -63,6 +60,33 @@ class WebViewPool(private val context: Context) {
     private fun applySettings(wv: WebView, prefs: BrowserSettings) {
         wv.settings.javaScriptEnabled = prefs.jsEnabled
         wv.settings.userAgentString = if (prefs.desktopUa) DESKTOP_UA else null
+        applyViewport(wv.settings, prefs)
+    }
+
+    /**
+     * Two genuinely different rendering modes:
+     *
+     * * **phone** — mobile UA; the viewport meta tag is honoured and pages are
+     *   scaled to fit the screen width (what a phone browser should do).
+     * * **desktop** — desktop UA and the page is rendered at its own (wide)
+     *   layout width, so sites give you their desktop design and you pan/zoom.
+     */
+    private fun applyViewport(settings: WebSettings, prefs: BrowserSettings) {
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = !prefs.desktopUa
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
+        settings.setSupportZoom(true)
+        settings.textZoom = 100
+        if (prefs.desktopUa) {
+            // Match a desktop window closely enough for responsive layouts.
+            settings.userAgentString = DESKTOP_UA
+        }
+    }
+
+    /** Re-apply mode to a live WebView (toggle without recreating tabs). */
+    fun applyMode(wv: WebView, prefs: BrowserSettings) {
+        applySettings(wv, prefs)
     }
 
     fun destroyAll() {
