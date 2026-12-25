@@ -212,11 +212,13 @@ fun GlassCard(
                 if (surface.bevel) {
                     Modifier.drawBehind {
                         val w = 2.dp.toPx()
+                        val sw = this.size.width
+                        val sh = this.size.height
                         // raised 3D bevel: light top/left, dark bottom/right
-                        drawLine(surface.bevelLight, Offset(0f, 0f), Offset(size.width, 0f), w)
-                        drawLine(surface.bevelLight, Offset(0f, 0f), Offset(0f, size.height), w)
-                        drawLine(surface.bevelDark, Offset(size.width, size.height), Offset(0f, size.height), w)
-                        drawLine(surface.bevelDark, Offset(size.width, size.height), Offset(size.width, 0f), w)
+                        drawLine(surface.bevelLight, Offset(0f, 0f), Offset(sw, 0f), w)
+                        drawLine(surface.bevelLight, Offset(0f, 0f), Offset(0f, sh), w)
+                        drawLine(surface.bevelDark, Offset(sw, sh), Offset(0f, sh), w)
+                        drawLine(surface.bevelDark, Offset(sw, sh), Offset(sw, 0f), w)
                     }
                 } else if (surface.border != null) {
                     Modifier.border(surface.borderWidth, surface.border, shape)
@@ -288,11 +290,14 @@ fun AeroIconButton(
             .then(
                 if (bevel) {
                     Modifier.drawBehind {
+                        // `this.size` = DrawScope size (the composable also has a `size: Dp` param)
                         val w = 1.6.dp.toPx()
-                        drawLine(Color.White, Offset(0f, 0f), Offset(size.width, 0f), w)
-                        drawLine(Color.White, Offset(0f, 0f), Offset(0f, size.height), w)
-                        drawLine(p.glassShadow, Offset(size.width, size.height), Offset(0f, size.height), w)
-                        drawLine(p.glassShadow, Offset(size.width, size.height), Offset(size.width, 0f), w)
+                        val sw = this.size.width
+                        val sh = this.size.height
+                        drawLine(Color.White, Offset(0f, 0f), Offset(sw, 0f), w)
+                        drawLine(Color.White, Offset(0f, 0f), Offset(0f, sh), w)
+                        drawLine(p.glassShadow, Offset(sw, sh), Offset(0f, sh), w)
+                        drawLine(p.glassShadow, Offset(sw, sh), Offset(sw, 0f), w)
                     }
                 } else {
                     Modifier.border(1.dp, Color.White.copy(alpha = if (p.isDark) 0.22f else 0.70f), shape)
@@ -341,11 +346,14 @@ fun AeroPill(
             .then(
                 if (spec.surface == SurfaceStyle.BEVEL) {
                     Modifier.drawBehind {
+                        // `this.size` = DrawScope size (the composable also has a `size: Dp` param)
                         val w = 1.6.dp.toPx()
-                        drawLine(Color.White, Offset(0f, 0f), Offset(size.width, 0f), w)
-                        drawLine(Color.White, Offset(0f, 0f), Offset(0f, size.height), w)
-                        drawLine(p.glassShadow, Offset(size.width, size.height), Offset(0f, size.height), w)
-                        drawLine(p.glassShadow, Offset(size.width, size.height), Offset(size.width, 0f), w)
+                        val sw = this.size.width
+                        val sh = this.size.height
+                        drawLine(Color.White, Offset(0f, 0f), Offset(sw, 0f), w)
+                        drawLine(Color.White, Offset(0f, 0f), Offset(0f, sh), w)
+                        drawLine(p.glassShadow, Offset(sw, sh), Offset(0f, sh), w)
+                        drawLine(p.glassShadow, Offset(sw, sh), Offset(sw, 0f), w)
                     }
                 } else {
                     Modifier.border(
