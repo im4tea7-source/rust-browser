@@ -45,6 +45,9 @@
   @keyframes drift1{50%{transform:translate(46px,60px) scale(1.08)}}
   @keyframes drift2{50%{transform:translate(-58px,42px) scale(1.12)}}
   @keyframes drift3{50%{transform:translate(28px,-52px) scale(1.06)}}
+  .orb{position:absolute; border-radius:50%; z-index:1;
+    background:radial-gradient(circle at 32% 30%, #fff, #67E0F2 52%, #0A3A55 100%);
+    box-shadow:0 14px 22px -10px rgba(10,58,85,.55), inset 0 0 0 1px rgba(255,255,255,.55)}
   .bubble{position:absolute; border-radius:50%; border:1px solid rgba(255,255,255,.55);
     background:radial-gradient(circle at 32% 28%, rgba(255,255,255,.85), rgba(255,255,255,.10) 58%, rgba(255,255,255,0) 72%);
     animation:rise linear infinite}
@@ -169,12 +172,13 @@
   .dark .searchpill{color:var(--text-2)}
   .dark .fav{background:linear-gradient(160deg, var(--aqua), #0A3A55)}
   .themegrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(178px,1fr)); gap:10px; max-width:1120px; margin:0 auto; padding:0 6px}
-  .tcard{border-radius:18px; padding:11px 12px; height:86px; border:1px solid rgba(255,255,255,.55);
+  .tcard{border-radius:18px; padding:10px 12px; height:104px; border:1px solid rgba(255,255,255,.55);
     box-shadow:0 10px 22px -16px #000; display:flex; flex-direction:column; justify-content:space-between}
   .dots{display:flex; gap:4px}
   .dots i{width:9px; height:9px; border-radius:50%; display:block; box-shadow:inset 0 0 0 1px rgba(255,255,255,.55)}
   .tname{font-size:12.5px; font-weight:800; letter-spacing:.2px}
   .tsub{font-size:9.5px; font-weight:600}
+  .t3d{font-size:8.5px; font-weight:800; letter-spacing:.3px; opacity:.55; margin-top:3px; text-transform:uppercase}
   footer{margin-top:34px; text-align:center; font-size:11px; color:#6d94a3}
   footer code{color:#a5f076}
 </style>
@@ -182,7 +186,7 @@
 <body>
 
 <h1>🦀 Ferris Browser — “Aero Glass”</h1>
-<p class="sub">Frutiger Aero, 2026 · aurora + bubbles · frosted glass · docked bottom address bar</p>
+<p class="sub">Frutiger Aero, 2026 · 3D orbs &amp; per-theme decor · frosted glass · 3D page-flip tab transition · docked bottom address bar</p>
 
 <div class="rack">
 
@@ -197,6 +201,8 @@
         <div class="bubble" style="width:12px;height:12px;left:16%;bottom:-20px;animation-duration:15s;animation-delay:-8s"></div>
         <div class="bubble" style="width:32px;height:32px;left:56%;bottom:-40px;animation-duration:24s;animation-delay:-14s"></div>
         <div class="bubble" style="width:9px;height:9px;left:36%;bottom:-15px;animation-duration:13s;animation-delay:-5s"></div>
+        <div class="orb" style="width:52px;height:52px;left:12%;top:16%"></div>
+        <div class="orb" style="width:30px;height:30px;left:82%;top:44%;background:radial-gradient(circle at 32% 30%,#fff,#A9EC74 55%,#0A3A55 100%)"></div>
 
         <div class="status"><span>9:41</span><span>◍ ◫ ▮</span></div>
 
@@ -366,61 +372,73 @@
     <div class="tcard" style="background:linear-gradient(180deg,#DCF3FF,#F3FFFA); color:#062B39">
       <div class="dots"><i style="background:#10B0D6"></i><i style="background:#79D957"></i><i style="background:#8E7CFF"></i></div>
       <div class="tname">Aero Glass</div>
+      <div class="t3d">3D glass spheres + bubbles</div>
       <div class="tsub" style="color:#062B39; opacity:.65">Adaptive · current</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#01121A,#083642); color:#F0FEFF">
       <div class="dots"><i style="background:#35E3F5"></i><i style="background:#9DF76A"></i><i style="background:#7B5CFF"></i></div>
       <div class="tname">Dark Frutiger Aero</div>
+      <div class="t3d">Glowing spheres + bubbles</div>
       <div class="tsub" style="color:#F0FEFF; opacity:.65">Deep water glass</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#4A9BE8,#BFE6FF); color:#10314F">
       <div class="dots"><i style="background:#245EDB"></i><i style="background:#3F9B0B"></i><i style="background:#7FC4FF"></i></div>
       <div class="tname">Windows XP</div>
+      <div class="t3d">3D clouds + sun + glossy hills</div>
       <div class="tsub" style="color:#10314F; opacity:.65">Luna blue · bliss hills</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#06283F,#0B4F7A); color:#EAF9FF">
       <div class="dots"><i style="background:#4FC3F7"></i><i style="background:#8FE3B0"></i><i style="background:#2C6BC4"></i></div>
       <div class="tname">Windows Vista</div>
+      <div class="t3d">Glass ribbons + floating orbs</div>
       <div class="tsub" style="color:#EAF9FF; opacity:.65">Aero glass · streaks</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#221F17,#100F0A); color:#F3E4C2">
       <div class="dots"><i style="background:#E0A83C"></i><i style="background:#9CC26A"></i><i style="background:#B98B3A"></i></div>
       <div class="tname">Olderbrother Core</div>
+      <div class="t3d">Rotating wireframe cubes</div>
       <div class="tsub" style="color:#F3E4C2; opacity:.65">Retro CRT amber</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#2E2E33,#151518); color:#FFFFFF">
       <div class="dots"><i style="background:#FF3D9E"></i><i style="background:#FFD400"></i><i style="background:#00E5FF"></i></div>
       <div class="tname">Graffiti</div>
+      <div class="t3d">Wet 3D paint drips + splatter</div>
       <div class="tsub" style="color:#FFFFFF; opacity:.65">Spray on concrete</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#F7FBFF,#DCEEFF); color:#1A2E3B">
       <div class="dots"><i style="background:#00A0E9"></i><i style="background:#63C46A"></i><i style="background:#A8D8F5"></i></div>
       <div class="tname">Wii Console</div>
+      <div class="t3d">Floating rounded 3D tiles</div>
       <div class="tsub" style="color:#1A2E3B; opacity:.65">Clean white glass</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#F2F5F7,#CFDDE3); color:#16232B">
       <div class="dots"><i style="background:#5E9E00"></i><i style="background:#7DB700"></i><i style="background:#9FC4CF"></i></div>
       <div class="tname">Xbox 360</div>
+      <div class="t3d">Sweeping 3D blades</div>
       <div class="tsub" style="color:#16232B; opacity:.65">Silver blades · lime</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#16211C,#090F0B); color:#EFFBEF">
       <div class="dots"><i style="background:#A8E05F"></i><i style="background:#3FA34D"></i><i style="background:#1F7A3A"></i></div>
       <div class="tname">Original Xbox</div>
+      <div class="t3d">Spinning 3D rings</div>
       <div class="tsub" style="color:#EFFBEF; opacity:.65">Dark · neon green</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#0A1440,#02040E); color:#E9EFFF">
       <div class="dots"><i style="background:#2E5BFF"></i><i style="background:#00C2FF"></i><i style="background:#1B2B7A"></i></div>
       <div class="tname">PlayStation 2</div>
+      <div class="t3d">Perspective grid + glow columns</div>
       <div class="tsub" style="color:#E9EFFF; opacity:.65">Deep navy · PS blue</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#0C0C0D,#000000); color:#F4FFF4">
       <div class="dots"><i style="background:#9BF00B"></i><i style="background:#9BF00B"></i><i style="background:#2E3A31"></i></div>
       <div class="tname">Xbox Series X</div>
+      <div class="t3d">3D monolith + velocity grid</div>
       <div class="tsub" style="color:#F4FFF4; opacity:.65">Black · velocity green</div>
     </div>
     <div class="tcard" style="background:linear-gradient(180deg,#000000,#040A05); color:#C8FFD0">
       <div class="dots"><i style="background:#33FF66"></i><i style="background:#33FF66"></i><i style="background:#0F3D1C"></i></div>
       <div class="tname">CMD Terminal</div>
+      <div class="t3d">Matrix rain + wire cube</div>
       <div class="tsub" style="color:#C8FFD0; opacity:.65">Green phosphor</div>
     </div>
 </div>
