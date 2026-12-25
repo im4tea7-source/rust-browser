@@ -97,7 +97,8 @@ jobs:
             abi=$(echo "$b" | sed -E 's/^app-(.*)-release$/\1/')
             cp "$f" "dist/RRF-Browser-$V-$abi.apk"
           done
-          cp android/app/build/outputs/apk/debug/*.apk dist/RRF-Browser-debug.apk
+          # splits also apply to debug, so pick the universal one explicitly
+          cp android/app/build/outputs/apk/debug/*universal*.apk dist/RRF-Browser-debug.apk
           ls -lh dist/
 
       - uses: actions/upload-artifact@v4
