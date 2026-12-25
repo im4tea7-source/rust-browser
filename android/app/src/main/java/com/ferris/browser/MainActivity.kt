@@ -33,6 +33,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -358,6 +363,12 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val p = com.ferris.browser.ui.aero.LocalAero.current
         val omniboxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        // 3D "page flip-in" whenever the active tab changes.
+        val pageAnim = remember { Animatable(0f) }
+        LaunchedEffect(activeTabId) {
+            pageAnim.snapTo(0f)
+            pageAnim.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+        }
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
         // Dismiss the IME and drop focus so the page is fully visible again.
@@ -433,17 +444,35 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val tab = activeTab
                     if (tab != null) {
-                        AndroidView(
-                            factory = { ctx ->
-                                val wv = app.webViewPool.obtain(tab.id, settingsState, app.chromeBridge)
-                                attachClients(wv, tab)
-                                FrameLayout(ctx).apply {
-                                    addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                                }
-                            },
-                            update = { /* WebView persists per tab */ },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        // key(tab.id): rebind the AndroidView to the tab's own pooled
+                        // WebView when the active tab changes (previously the view kept
+                        // showing whichever tab happened to be first attached).
+                        key(tab.id) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    val wv = app.webViewPool.obtain(tab.id, settingsState, app.chromeBridge)
+                                    attachClients(wv, tab)
+                                    // pooled WebViews may still be parented by a disposed container
+                                    (wv.parent as? ViewGroup)?.removeView(wv)
+                                    FrameLayout(ctx).apply {
+                                        addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                                    }
+                                },
+                                update = { /* WebView persists per tab; no re-attach needed */ },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        // read inside the layer block: animates without recomposing
+                                        val a = pageAnim.value
+                                        alpha = if (startPageVisible) 0f else (0.18f + 0.82f * a)
+                                        scaleX = 0.93f + 0.07f * a
+                                        scaleY = 0.93f + 0.07f * a
+                                        rotationX = 8f * (1f - a)
+                                        cameraDistance = 22f * density
+                                        transformOrigin = TransformOrigin(0.5f, 0.42f)
+                                    }
+                            )
+                        }
                     }
 
                     // Aero start page (home) over the WebView
@@ -451,11 +480,18 @@ class MainActivity : ComponentActivity() {
                         Box(
                             Modifier
                                 .fillMaxSize()
+                                .graphicsLayer {
+                                    val a = pageAnim.value
+                                    alpha = a
+                                    scaleX = 0.96f + 0.04f * a
+                                    scaleY = 0.96f + 0.04f * a
+                                    translationY = (1f - a) * 24f
+                                }
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
-                                            p.skyTop.copy(alpha = 0.96f),
-                                            p.skyBottom.copy(alpha = 0.98f),
+                                            p.skyTop.copy(alpha = 0.48f),
+                                            p.skyBottom.copy(alpha = 0.66f),
                                         )
                                     )
                                 )

@@ -262,7 +262,116 @@ fun AeroBackground(
             }
         }
 
+        drawThemeDecor(spec, p, w, h, t, angle)
+
         if (showBubbles) drawBubbles(p, w, h, t, angle)
+    }
+}
+
+/**
+ * Unique 3D element set per theme — spheres, rotating cubes, glass ribbons,
+ * spinning rings, clouds, wet paint drips, matrix rain…
+ */
+private fun DrawScope.drawThemeDecor(
+    spec: FerrisThemeSpec,
+    p: AeroPalette,
+    w: Float,
+    h: Float,
+    t: Float,
+    angle: Float,
+) {
+    when (spec.id) {
+        // ---- default aero: floating glossy spheres + bubbles ----
+        "aero-glass", "dark-aero" -> {
+            sphere(w * 0.20f + sin(angle) * w * 0.05f, h * 0.24f + cos(angle) * h * 0.04f, w * 0.085f, p.aqua, p.deep)
+            sphere(w * 0.86f - cos(angle) * w * 0.04f, h * 0.58f + sin(angle) * h * 0.05f, w * 0.055f, p.lime, p.deep)
+            sphere(w * 0.68f, h * 0.88f, w * 0.035f, p.blobC, p.deep)
+        }
+        // ---- XP: 3D clouds + glossy hills ----
+        "windows-xp" -> {
+            cloud(w * (0.22f + 0.03f * sin(angle)), h * 0.20f, w * 0.26f, 0.92f)
+            cloud(w * (0.74f - 0.03f * cos(angle)), h * 0.33f, w * 0.19f, 0.80f)
+            cloud(w * 0.48f, h * 0.11f, w * 0.14f, 0.62f)
+            // sun
+            sphere(w * 0.84f, h * 0.10f, w * 0.05f, Color(0xFFFFF3B0), Color(0xFFFFC24A))
+        }
+        // ---- Vista: glass ribbons + orbs ----
+        "windows-vista" -> {
+            ribbon(w, h, 0.30f, angle, p.aqua)
+            ribbon(w, h, 0.52f, angle * 1.3f, p.blobC)
+            ribbon(w, h, 0.74f, angle * 0.8f, p.lime)
+            sphere(w * 0.78f, h * 0.18f, w * 0.06f, p.aqua, p.deep)
+            sphere(w * 0.16f, h * 0.62f, w * 0.04f, p.lime, p.deep)
+        }
+        // ---- Olderbrother Core: rotating amber wireframe cubes ----
+        "olderbrother-core" -> {
+            rotatingCube(w * 0.26f, h * 0.26f, w * 0.30f, angle, p.aqua.copy(alpha = 0.75f), p.aqua)
+            rotatingCube(w * 0.78f, h * 0.62f, w * 0.19f, angle * 1.7f, p.lime.copy(alpha = 0.55f), p.lime)
+            sphere(w * 0.60f, h * 0.86f, w * 0.045f, p.aqua, p.deep)
+        }
+        // ---- Graffiti: wet 3D paint drips ----
+        "graffiti" -> {
+            drip(w * 0.14f, -10f, h * 0.16f + sin(angle) * h * 0.02f, w * 0.045f, p.blobA)
+            drip(w * 0.32f, -10f, h * 0.09f, w * 0.03f, p.blobB)
+            drip(w * 0.86f, -10f, h * 0.22f + cos(angle) * h * 0.02f, w * 0.05f, p.blobC)
+            drip(w * 0.66f, -10f, h * 0.07f, w * 0.024f, p.blobB)
+            sphere(w * 0.50f, h * 0.90f, w * 0.05f, p.blobA, p.deep)
+        }
+        // ---- Wii: floating rounded 3D tiles ----
+        "wii" -> {
+            tile3d(w * 0.20f, h * 0.28f, w * 0.22f, -12f + sin(angle) * 6f, Color.White, p.blobA.copy(alpha = 0.85f), p.deep)
+            tile3d(w * 0.82f, h * 0.20f, w * 0.15f, 14f + cos(angle) * 6f, Color.White, p.lime.copy(alpha = 0.8f), p.deep)
+            tile3d(w * 0.70f, h * 0.82f, w * 0.17f, 6f, Color.White, p.blobC.copy(alpha = 0.7f), p.deep)
+            sphere(w * 0.34f, h * 0.80f, w * 0.04f, p.aqua, p.deep)
+        }
+        // ---- Xbox 360: sweeping 3D blades ----
+        "xbox-360" -> {
+            tile3d(w * 0.24f, h * 0.24f, w * 0.26f, -16f + sin(angle) * 5f, Color.White, p.lime.copy(alpha = 0.75f), p.deep)
+            tile3d(w * 0.78f, h * 0.44f, w * 0.19f, 18f + cos(angle) * 5f, Color.White, p.aqua.copy(alpha = 0.65f), p.deep)
+            ribbon(w, h, 0.74f, angle, p.lime)
+            sphere(w * 0.52f, h * 0.88f, w * 0.045f, p.lime, p.deep)
+        }
+        // ---- Original Xbox: glowing 3D rings ----
+        "xbox-original" -> {
+            spinningRing(w * 0.5f, h * 0.26f, w * 0.30f, angle, p.lime)
+            spinningRing(w * 0.5f, h * 0.26f, w * 0.19f, angle * 1.4f, p.aqua.copy(alpha = 0.7f), 3f)
+            sphere(w * 0.5f, h * 0.26f, w * 0.06f, p.lime, p.deep)
+            sphere(w * 0.18f, h * 0.72f, w * 0.04f, p.lime, p.deep)
+        }
+        // ---- PS2: perspective grid + glowing columns ----
+        "ps2" -> {
+            perspectiveFloor(w, h, p.aqua, horizon = 0.52f)
+            glowColumns(w, h, t, p.aqua, columns = 5)
+            spinningRing(w * 0.5f, h * 0.20f, w * 0.26f, angle * 0.9f, p.aqua.copy(alpha = 0.8f), 4f)
+            sphere(w * 0.5f, h * 0.20f, w * 0.05f, p.lime, p.deep)
+        }
+        // ---- Xbox Series X: monolith + velocity grid ----
+        "xbox-series-x" -> {
+            perspectiveFloor(w, h, p.lime, horizon = 0.60f)
+            // 3D monolith
+            val mw = w * 0.16f
+            val mh = h * 0.30f
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color(0xFF14171A), Color(0xFF262B29), Color(0xFF0B0D0C)),
+                    startX = w * 0.5f - mw / 2f, endX = w * 0.5f + mw / 2f,
+                ),
+                topLeft = Offset(w * 0.5f - mw / 2f, h * 0.16f),
+                size = Size(mw, mh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(mw * 0.18f),
+            )
+            drawRoundRect(
+                color = p.lime.copy(alpha = 0.55f),
+                topLeft = Offset(w * 0.5f - mw / 2f + 2f, h * 0.16f + 2f),
+                size = Size(2.5f, mh - 4f),
+            )
+            sphere(w * 0.5f, h * 0.12f, w * 0.035f, p.lime, p.deep)
+        }
+        // ---- CMD: matrix rain ----
+        "cmd" -> {
+            matrixRain(w, h, t, p.aqua, Color(0xFF9BFFB5))
+            rotatingCube(w * 0.82f, h * 0.20f, w * 0.16f, angle * 0.8f, p.aqua.copy(alpha = 0.35f))
+        }
     }
 }
 
@@ -283,21 +392,47 @@ private fun DrawScope.drawBlobs(p: AeroPalette, w: Float, h: Float, a: Float, b:
 }
 
 private fun DrawScope.drawBubbles(p: AeroPalette, w: Float, h: Float, t: Float, angle: Float) {
-    val count = 11
+    val count = 14
     for (i in 0 until count) {
         val seed = ((i * 37) % 100) / 100f
         val seed2 = ((i * 61) % 100) / 100f
-        val r = w * (0.012f + seed2 * 0.05f)
+        val r = w * (0.014f + seed2 * 0.058f)
         val speed = 0.35f + seed * 0.85f
         val progress = (t * speed * 3f + seed2) % 1f
         val y = h - progress * (h + r * 2f) + r
         val x = w * (((seed + 0.05f * sin(angle + i)) % 1f + 1f) % 1f)
-        val alpha = (0.05f + 0.09f * seed) * p.glassTop.alpha.coerceAtLeast(0.3f)
-        drawCircle(color = Color.White.copy(alpha = alpha), radius = r, center = Offset(x, y))
+        // Visible on both light and dark themes (this used to be multiplied by the
+        // glass alpha, which made bubbles nearly invisible in dark mode).
+        val alpha = if (p.isDark) 0.12f + 0.16f * seed else 0.18f + 0.20f * seed
+
+        // body: radial glass falloff
         drawCircle(
-            color = p.glassBorder.copy(alpha = alpha * 1.8f),
-            radius = r, center = Offset(x, y),
-            style = Stroke(width = maxOf(1f, r * 0.07f)),
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = alpha * 0.85f),
+                    p.aqua.copy(alpha = alpha * 0.35f),
+                    Color.Transparent,
+                ),
+                center = Offset(x - r * 0.34f, y - r * 0.34f),
+                radius = r * 1.5f,
+            ),
+            radius = r,
+            center = Offset(x, y),
         )
+        // rim
+        drawCircle(
+            color = p.glassBorder.copy(alpha = (alpha * 1.7f).coerceAtMost(0.55f)),
+            radius = r,
+            center = Offset(x, y),
+            style = Stroke(width = maxOf(1f, r * 0.08f)),
+        )
+        // specular dot -> reads as a 3D sphere
+        if (r > w * 0.022f) {
+            drawCircle(
+                color = Color.White.copy(alpha = (alpha * 2.2f).coerceAtMost(0.75f)),
+                radius = r * 0.17f,
+                center = Offset(x - r * 0.36f, y - r * 0.40f),
+            )
+        }
     }
 }
