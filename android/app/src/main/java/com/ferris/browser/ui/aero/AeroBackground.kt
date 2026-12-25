@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
@@ -284,9 +283,12 @@ fun AeroBackground(
         // parallax: the whole 3D layer shifts with the phone's tilt
         val px = tilt.x * w * 0.035f
         val py = tilt.y * h * 0.022f
-        androidx.compose.ui.graphics.drawscope.translate(px, py) {
-            drawThemeDecor(spec, p, w, h, t, angle)
-        }
+        // shift the whole 3D layer with the phone's tilt (canvas transform, no extra layer)
+        val canvas = drawContext.canvas
+        canvas.save()
+        canvas.translate(px, py)
+        drawThemeDecor(spec, p, w, h, t, angle)
+        canvas.restore()
 
         if (showBubbles) drawBubbles(p, w, h, t, angle)
     }
