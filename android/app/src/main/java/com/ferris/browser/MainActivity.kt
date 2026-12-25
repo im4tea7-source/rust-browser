@@ -122,6 +122,9 @@ class MainActivity : ComponentActivity() {
     private var fullscreenView by mutableStateOf<View?>(null)
     private var workerHost: com.ferris.browser.engine.ExtensionWorkerHost? = null
     private var extBadges by mutableStateOf<Map<String, String>>(emptyMap())
+    private var showStoreInput by mutableStateOf(false)
+    private var storeInput by mutableStateOf("")
+    private var storeBusy by mutableStateOf(false)
     private var extLogs by mutableStateOf<Map<String, String>>(emptyMap())
     private var customViewCallback by mutableStateOf<WebChromeClient.CustomViewCallback?>(null)
 
@@ -447,13 +450,29 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         val extPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
             if (uri != null) {
                 scope.launch {
                     try {
-                        val input = context.contentResolver.openInputStream(uri) as? java.io.FileInputStream
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: throw IllegalArgumentException("Cannot open file")
-                        val entity = app.extensionEngine.importZip(input, uri.lastPathSegment ?: "extension.zip")
+                        val name = uri.lastPathSegment ?: "extension.zip"
+                        // A CRX is a signed container: verify, then take its zip payload.
+                        val entity = if (bytes.size > 4 &&
+                            String(bytes, 0, 4, Charsets.US_ASCII) == "Cr24"
+                        ) {
+                            com.ferris.browser.engine.WebStoreInstaller(context, app.extensionEngine)
+                                .installCrx(bytes).entity
+                        } else {
+                            val tmp = java.io.File.createTempFile("import-", ".zip", context.cacheDir)
+                            try {
+                                tmp.writeBytes(bytes)
+                                app.extensionEngine.importZip(java.io.FileInputStream(tmp), name)
+                            } finally {
+                                tmp.delete()
+                            }
+                        }
                         app.db.extensionDao().upsert(entity)
                         extensionsState = app.db.extensionDao().all()
                         workerHost?.sync(extensionsState)
@@ -790,11 +809,109 @@ class MainActivity : ComponentActivity() {
                     onDismiss = { showExtensions = false },
                     content = {
                         com.ferris.browser.ui.aero.AeroPill(
-                            "Import .zip extension",
+                            "Install .zip / .crx file",
                             icon = Icons.Filled.Add,
                             filled = true,
-                            onClick = { extPicker.launch(arrayOf("application/zip", "application/x-zip-compressed")) },
+                            onClick = {
+                                extPicker.launch(
+                                    arrayOf(
+                                        "application/zip",
+                                        "application/x-zip-compressed",
+                                        "application/x-chrome-extension",
+                                        "application/octet-stream",
+                                    )
+                                )
+                            },
                         )
+                        Spacer(Modifier.height(8.dp))
+                        com.ferris.browser.ui.aero.AeroPill(
+                            "Install from Chrome Web Store",
+                            icon = Icons.Filled.Public,
+                            onClick = {
+                                showStoreInput = !showStoreInput
+                                // Prefill when the user is looking at a store page.
+                                if (showStoreInput && storeInput.isBlank()) {
+                                    val u = activeTab?.url ?: ""
+                                    if (u.contains("chromewebstore.google.com/detail") ||
+                                        u.contains("chrome.google.com/webstore")
+                                    ) storeInput = u
+                                }
+                            },
+                        )
+                        if (showStoreInput) {
+                            Spacer(Modifier.height(8.dp))
+                            com.ferris.browser.ui.aero.GlassCard(Modifier.fillMaxWidth()) {
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = storeInput,
+                                    onValueChange = { storeInput = it },
+                                    singleLine = true,
+                                    textStyle = androidx.compose.ui.text.TextStyle(color = p.textPrimary, fontSize = 13.sp),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(p.aqua),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+                                    decorationBox = { inner ->
+                                        Box {
+                                            if (storeInput.isEmpty()) {
+                                                Text(
+                                                    "Paste a store link or a 32-char extension id",
+                                                    color = p.textSecondary,
+                                                    fontSize = 13.sp,
+                                                )
+                                            }
+                                            inner()
+                                        }
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                com.ferris.browser.ui.aero.AeroPill(
+                                    "Paste",
+                                    icon = Icons.Filled.ContentPaste,
+                                    onClick = {
+                                        val clip = clipboard.getText()?.text
+                                        if (!clip.isNullOrBlank()) storeInput = clip.trim()
+                                    },
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                com.ferris.browser.ui.aero.AeroPill(
+                                    if (storeBusy) "Installing…" else "Install",
+                                    icon = Icons.Filled.CloudDownload,
+                                    filled = true,
+                                    onClick = {
+                                      if (!storeBusy && storeInput.isNotBlank()) {
+                                        scope.launch {
+                                            storeBusy = true
+                                            try {
+                                                val installer = com.ferris.browser.engine.WebStoreInstaller(
+                                                    context, app.extensionEngine,
+                                                )
+                                                val res = installer.install(storeInput)
+                                                app.db.extensionDao().upsert(res.entity)
+                                                extensionsState = app.db.extensionDao().all()
+                                                workerHost?.sync(extensionsState)
+                                                storeInput = ""
+                                                showStoreInput = false
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Installed " + res.entity.name +
+                                                        (if (res.signatureVerified) " \u00b7 signature verified" else " \u00b7 id verified"),
+                                                    android.widget.Toast.LENGTH_LONG,
+                                                ).show()
+                                            } catch (e: Exception) {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Install failed: " + (e.message ?: "unknown error"),
+                                                    android.widget.Toast.LENGTH_LONG,
+                                                ).show()
+                                            } finally {
+                                                storeBusy = false
+                                            }
+                                        }
+                                      }
+                                    },
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(10.dp))
                         Column(Modifier.heightIn(max = 380.dp)) {
                             androidx.compose.foundation.lazy.LazyColumn {

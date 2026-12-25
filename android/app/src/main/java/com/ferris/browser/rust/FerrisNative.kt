@@ -35,6 +35,10 @@ class FerrisNative {
         @JvmStatic external fun nativeSettingsDefault(): String
         @JvmStatic external fun nativeCosmeticCss(): String
 
+        // Chrome Web Store: store URL -> extension id, and id -> signed CRX3 URL
+        @JvmStatic external fun nativeWebStoreId(input: String): String
+        @JvmStatic external fun nativeCrxUrl(id: String, prodversion: String): String
+
         // --- Pure-Kotlin fallbacks (used when .so is absent, e.g. JVM tests) ---
         fun resolveUrlSafe(input: String, tpl: String): String =
             try { nativeResolveUrl(input, tpl) } catch (_: UnsatisfiedLinkError) { fallbackResolve(input, tpl) }

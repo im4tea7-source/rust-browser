@@ -88,6 +88,10 @@ jobs:
         working-directory: android
         run: gradle wrapper --gradle-version 8.11
 
+      - name: JVM unit tests (CRX3 parser, extension id derivation)
+        working-directory: android
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
       - name: Build APKs (debug + signed release, R8 + ABI splits)
         working-directory: android
         run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace

@@ -16,6 +16,7 @@ pub mod security;
 pub mod settings;
 pub mod tab_manager;
 pub mod url_engine;
+mod webstore;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -260,4 +261,36 @@ mod tests {
         assert_eq!(security::dangerous_extension("https://x.com/a.apk"), "apk");
         assert!(extension::match_pattern("*://*/*", &url));
     }
+}
+
+// ---------------------------------------------------------------------------
+// Chrome Web Store
+// ---------------------------------------------------------------------------
+
+/// Extract a 32-char extension id from a store URL (empty string when none).
+#[no_mangle]
+pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeWebStoreId(
+    mut env: JNIEnv,
+    _class: JObject,
+    input: JString,
+) -> jstring {
+    let input = jstr_to_string(&mut env, input);
+    let id = webstore::extension_id_from_url(&input).unwrap_or_default();
+    string_to_jstring(&mut env, &id)
+}
+
+/// Update-check URL that returns the signed CRX3 for an extension id.
+#[no_mangle]
+pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeCrxUrl(
+    mut env: JNIEnv,
+    _class: JObject,
+    id: JString,
+    prodversion: JString,
+) -> jstring {
+    let id = jstr_to_string(&mut env, id);
+    let prodversion = jstr_to_string(&mut env, prodversion);
+    if !webstore::is_valid_extension_id(&id) {
+        return string_to_jstring(&mut env, "ERROR: invalid extension id");
+    }
+    string_to_jstring(&mut env, &webstore::crx_download_url(&id, &prodversion))
 }
