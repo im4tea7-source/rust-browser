@@ -6,6 +6,7 @@ import com.ferris.browser.data.AppDatabase
 import com.ferris.browser.data.SettingsRepository
 import com.ferris.browser.engine.ChromeBridge
 import com.ferris.browser.engine.ExtensionEngine
+import com.ferris.browser.engine.ExtensionStorage
 import com.ferris.browser.engine.WebViewPool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,8 @@ class FerrisApplication : Application() {
         private set
     lateinit var chromeBridge: ChromeBridge
         private set
+    lateinit var extensionStorage: ExtensionStorage
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -36,11 +39,14 @@ class FerrisApplication : Application() {
         settings = SettingsRepository(this)
         extensionEngine = ExtensionEngine(this)
         webViewPool = WebViewPool(this)
+        extensionStorage = ExtensionStorage(
+            dir = File(filesDir, "ext-storage").apply { mkdirs() },
+            scope = appScope,
+        )
         chromeBridge = ChromeBridge(
-            extensionDao = db.extensionDao(),
             scope = appScope,
             currentUrlProvider = { "" }, // replaced per-activity via setter below
-            storageDir = File(filesDir, "ext-storage").apply { mkdirs() },
+            storage = extensionStorage,
         )
     }
 }

@@ -120,6 +120,9 @@ class MainActivity : ComponentActivity() {
     private var historyState by mutableStateOf<List<HistoryEntity>>(emptyList())
     private var bookmarksState by mutableStateOf<List<BookmarkEntity>>(emptyList())
     private var fullscreenView by mutableStateOf<View?>(null)
+    private var workerHost: com.ferris.browser.engine.ExtensionWorkerHost? = null
+    private var extBadges by mutableStateOf<Map<String, String>>(emptyMap())
+    private var extLogs by mutableStateOf<Map<String, String>>(emptyMap())
     private var customViewCallback by mutableStateOf<WebChromeClient.CustomViewCallback?>(null)
 
     private val app get() = application as FerrisApplication
@@ -133,6 +136,8 @@ class MainActivity : ComponentActivity() {
         // Initial tab
         val first = BrowserTab(id = nextTabId++, url = "https://duckduckgo.com", title = "RRF Start")
         tabs.add(first); activeTabId = first.id; omniboxText = first.url
+
+        setUpExtensionRuntime()
 
         setContent {
             FerrisTheme(
@@ -155,7 +160,10 @@ class MainActivity : ComponentActivity() {
             app.settings.settings.collect { settingsState = it }
         }
         lifecycleScope.launch {
-            app.db.extensionDao().all().let { extensionsState = it }
+            app.db.extensionDao().all().let {
+                extensionsState = it
+                workerHost?.sync(it)
+            }
         }
         lifecycleScope.launch {
             app.db.historyDao().recent(100).let { historyState = it }
@@ -163,6 +171,44 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             app.db.bookmarkDao().all().let { bookmarksState = it }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Extension runtime (MV3 background service workers)
+    // ------------------------------------------------------------------
+    private fun setUpExtensionRuntime() {
+        val host = com.ferris.browser.engine.ExtensionWorkerHost(this, app.chromeBridge.storage)
+        host.extensionsProvider = { extensionsState }
+        host.tabsProvider = {
+            tabs.map {
+                com.ferris.browser.engine.TabInfo(it.id, it.url, it.title, it.id == activeTabId)
+            }
+        }
+        host.onBadge = { id, text -> extBadges = extBadges + (id to text) }
+        host.onLog = { id, msg -> extLogs = extLogs + (id to msg) }
+        host.tabDispatcher = { tabId, reqId, json -> dispatchToTab(tabId, reqId, json) }
+        host.tabOpener = { url -> newTab(url) }
+        host.tabNavigator = { tabId, url -> app.webViewPool.webViewFor(tabId)?.loadUrl(url) }
+        host.codeInjector = { tabId, code ->
+            app.webViewPool.webViewFor(tabId)?.evaluateJavascript(code, null)
+        }
+        // Keep the hidden 1dp worker container under the Compose hierarchy.
+        (findViewById<ViewGroup>(android.R.id.content))?.let { host.attachTo(it) }
+        app.chromeBridge.workerHost = host
+        app.chromeBridge.tabsProvider = { host.tabsJson() }
+        app.chromeBridge.manifestProvider = { id ->
+            extensionsState.firstOrNull { it.id == id }?.manifestJson ?: "{}"
+        }
+        workerHost = host
+    }
+
+    /** Deliver a worker's chrome.tabs.sendMessage to the page in [tabId]. */
+    private fun dispatchToTab(tabId: Long, reqId: String, dataJson: String): Boolean {
+        val wv = app.webViewPool.webViewFor(tabId) ?: return false
+        val js = "window.__rrfChromeDispatch && window.__rrfChromeDispatch(" +
+            "${org.json.JSONObject.quote(reqId)}, ${org.json.JSONObject.quote(dataJson)});"
+        wv.post { wv.evaluateJavascript(js, null) }
+        return true
     }
 
     // ------------------------------------------------------------------
@@ -276,6 +322,8 @@ class MainActivity : ComponentActivity() {
                 if (settingsState.extensionInjection) {
                     app.extensionEngine.injectForUrl(view, url, extensionsState)
                 }
+                // chrome.tabs.onUpdated for service workers
+                workerHost?.notifyTabUpdated(tab.id, url, tab.title)
                 // Cosmetic ad hiding
                 if (settingsState.blockerEnabled && settingsState.cosmeticHiding) {
                     // Rust blocker generates the cosmetic filter list; inject it as a <style>.
@@ -376,6 +424,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(activeTabId) {
             pageAnim.snapTo(0f)
             pageAnim.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+            activeTabId?.let { workerHost?.notifyTabActivated(it, activeTab?.url ?: "") }
         }
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -407,6 +456,7 @@ class MainActivity : ComponentActivity() {
                         val entity = app.extensionEngine.importZip(input, uri.lastPathSegment ?: "extension.zip")
                         app.db.extensionDao().upsert(entity)
                         extensionsState = app.db.extensionDao().all()
+                        workerHost?.sync(extensionsState)
                         android.widget.Toast.makeText(context, "Installed ${entity.name}", android.widget.Toast.LENGTH_LONG).show()
                     } catch (e: Exception) {
                         android.widget.Toast.makeText(context, "Import failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
@@ -752,8 +802,17 @@ class MainActivity : ComponentActivity() {
                                     com.ferris.browser.ui.aero.AeroRow(
                                         icon = Icons.Filled.Extension,
                                         title = ext.name,
-                                        subtitle = "v${ext.version} · ${if (ext.enabled) "enabled" else "disabled"}",
-                                        onClick = { popupExtension = ext },
+                                        subtitle = buildString {
+                                            append("v${ext.version} · ")
+                                            append(if (ext.enabled) "enabled" else "disabled")
+                                            if (ext.serviceWorkerPath.isNotBlank()) {
+                                                append(" · sw")
+                                                extBadges[ext.id]?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                                            }
+                                        },
+                                        onClick = {
+                                            if (ext.popupPath.isNotEmpty()) popupExtension = ext
+                                        },
                                         trailing = {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Switch(
@@ -762,6 +821,7 @@ class MainActivity : ComponentActivity() {
                                                         scope.launch {
                                                             app.db.extensionDao().setEnabled(ext.id, enabled)
                                                             extensionsState = app.db.extensionDao().all()
+                                                            workerHost?.sync(extensionsState)
                                                         }
                                                     },
                                                 )
@@ -769,12 +829,27 @@ class MainActivity : ComponentActivity() {
                                                     scope.launch {
                                                         app.db.extensionDao().delete(ext.id)
                                                         try { File(ext.installDir).deleteRecursively() } catch (_: Exception) {}
+                                                        app.extensionStorage.drop(ext.id)
                                                         extensionsState = app.db.extensionDao().all()
+                                                        workerHost?.sync(extensionsState)
                                                     }
                                                 }) { Icon(Icons.Filled.Delete, "Remove", tint = p.textSecondary) }
                                             }
                                         },
                                     )
+                                }
+                                if (extensionsState.isNotEmpty() && extLogs.isNotEmpty()) {
+                                    item {
+                                        Text(
+                                            extLogs.entries.last().let { (id, msg) ->
+                                                val name = extensionsState.firstOrNull { it.id == id }?.name ?: id
+                                                "sw: $name — $msg"
+                                            },
+                                            color = p.textSecondary,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        )
+                                    }
                                 }
                                 if (extensionsState.isEmpty()) {
                                     item {
@@ -805,7 +880,10 @@ class MainActivity : ComponentActivity() {
                                     WebView(ctx).apply {
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
-                                        addJavascriptInterface(app.chromeBridge, "FerrisBridge")
+                                        addJavascriptInterface(
+                                            com.ferris.browser.engine.PageBridge(app.chromeBridge, this),
+                                            "FerrisBridge",
+                                        )
                                         val html = app.extensionEngine.readResource(ext.id, ext.popupPath, extensionsState) ?: "<p>Popup not found</p>"
                                         loadDataWithBaseURL("ferris-extension://${ext.id}/${ext.popupPath}", html, "text/html", "utf-8", null)
                                     }
@@ -998,6 +1076,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        workerHost?.stopAll()
+        app.chromeBridge.workerHost = null
+        workerHost = null
         if (settingsState.clearHistoryOnExit) {
             lifecycleScope.launch {
                 app.db.historyDao().clearAll()

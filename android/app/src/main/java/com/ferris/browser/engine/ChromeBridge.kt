@@ -1,103 +1,98 @@
 package com.ferris.browser.engine
 
 import android.webkit.JavascriptInterface
-import com.ferris.browser.data.ExtensionDao
+import android.webkit.WebView
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Native side of the chrome.* polyfill. Exposed to WebView as `FerrisBridge`.
- * Storage is kept per-extension in memory (persisted via Room in a fuller build;
- * here DataStore-backed JSON files under filesDir/ext-storage/<id>.json).
+ * Per-WebView handle for the chrome.* polyfill. `@JavascriptInterface` methods
+ * run on the WebView's JavaBridge thread and have no notion of the caller, so
+ * every page context (tab or popup) gets its own thin instance that remembers
+ * which WebView the calls came from. That is what lets async results be pushed
+ * back into the right page.
+ */
+class PageBridge(
+    private val core: ChromeBridge,
+    private val webView: WebView,
+) {
+    @JavascriptInterface
+    fun call(method: String, payloadJson: String): String = core.call(method, payloadJson, webView)
+}
+
+/**
+ * Native side of the chrome.* polyfill for *page* contexts (tabs + popups).
+ *
+ * Everything that needs to outlive a single call (messaging into the extension's
+ * MV3 service worker) is delegated to [ExtensionWorkerHost]; the synchronous
+ * @JavascriptInterface contract is bridged to promises in the polyfill.
  */
 class ChromeBridge(
-    private val extensionDao: ExtensionDao,
     private val scope: CoroutineScope,
     private val currentUrlProvider: () -> String,
-    private val storageDir: java.io.File,
+    val storage: ExtensionStorage,
 ) {
-    private val memory = ConcurrentHashMap<String, MutableMap<String, String>>()
+    /** Set by MainActivity once the host exists (avoids a construction cycle). */
+    var workerHost: ExtensionWorkerHost? = null
 
-    @JavascriptInterface
-    fun call(method: String, payloadJson: String): String {
-        val payload = try { JSONObject(payloadJson) } catch (_: Exception) { JSONObject() }
+    /** chrome.runtime.getManifest() for a page context (sync, no Room on this thread). */
+    var manifestProvider: (String) -> String = { "{}" }
+
+    /** JSON array of the open tabs, for chrome.tabs.query in page contexts. */
+    var tabsProvider: () -> String = { "[]" }
+
+    fun call(method: String, payloadJson: String, caller: WebView? = null): String {
+        val payload = runCatching { JSONObject(payloadJson) }.getOrDefault(JSONObject())
+        val extId = payload.optString("extId").ifBlank { "default" }
         return when (method) {
-            "storage.local.get", "storage.sync.get" -> storageGet(payload)
-            "storage.local.set", "storage.sync.set" -> { storageSet(payload); "{}" }
-            "storage.local.remove" -> { storageRemove(payload); "{}" }
-            "storage.local.clear" -> { memory.clear(); "{}" }
-            "runtime.getManifest" -> "{}"
-            "runtime.sendMessage" -> """{"ok":true}"""
-            "tabs.query" -> """[{"url":"${currentUrlProvider()}","active":true}]"""
-            "tabs.getCurrent" -> """{"url":"${currentUrlProvider()}","active":true}"""
+            "storage.local.get", "storage.sync.get" ->
+                storage.get(extId, payload.optString("keys", ""))
+
+            "storage.local.set", "storage.sync.set" -> {
+                storage.set(extId, payload.optString("items", "{}")); "{}"
+            }
+
+            "storage.local.remove" -> {
+                storage.remove(extId, payload.optString("keys", "")); "{}"
+            }
+
+            "storage.local.clear" -> { storage.clear(extId); "{}" }
+
+            "runtime.getManifest" -> manifestJson(extId)
+            "runtime.getURL" -> ""
+
+            // page -> extension service worker (async; answered via __rrfChromeResolve)
+            "runtime.sendMessage" -> {
+                val data = payload.opt("data")
+                val reqId = payload.optString("reqId")
+                val ok = workerHost?.deliverToWorker(extId, data?.toString() ?: "null") { reply ->
+                    resolveInPage(caller, reqId, reply)
+                } ?: false
+                if (!ok) resolveInPage(caller, reqId, "null")
+                "{}"
+            }
+
+            "tabs.query" -> tabsProvider()
+            "tabs.getCurrent" -> tabsProvider()
             "scripting.executeScript" -> """{"ok":true}"""
+
+            // page answered a worker-initiated tabs.sendMessage
+            "tabs.reply" -> {
+                workerHost?.onTabReply(payload.optString("reqId"), payload.optString("data", "null"))
+                "{}"
+            }
+
             else -> "{}"
         }
     }
 
-    private fun storeFile(extId: String) = java.io.File(storageDir, "$extId.json")
+    private fun manifestJson(extId: String): String =
+        runCatching { manifestProvider(extId) }.getOrDefault("{}")
 
-    private fun load(extId: String): MutableMap<String, String> {
-        return memory.getOrPut(extId) {
-            try {
-                val f = storeFile(extId)
-                if (f.exists()) {
-                    val o = JSONObject(f.readText())
-                    val m = mutableMapOf<String, String>()
-                    o.keys().forEach { m[it] = o.getString(it) }
-                    m
-                } else mutableMapOf()
-            } catch (_: Exception) { mutableMapOf() }
-        }
-    }
-
-    private fun persist(extId: String) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                storageDir.mkdirs()
-                val o = JSONObject()
-                load(extId).forEach { (k, v) -> o.put(k, v) }
-                storeFile(extId).writeText(o.toString())
-            } catch (_: Exception) { }
-        }
-    }
-
-    // Extension id is not passed by the polyfill per-call; use a single shared bucket
-    // keyed by the page's current extension context if available, else "default".
-    // (A production build threads extId through the bridge payload.)
-    private fun extId(payload: JSONObject): String = payload.optString("extId", "default")
-
-    private fun storageGet(payload: JSONObject): String {
-        val store = load(extId(payload))
-        val out = JSONObject()
-        val keys = payload.opt("keys")
-        when (keys) {
-            is String -> store[keys]?.let { out.put(keys, it) }
-            is org.json.JSONArray -> for (i in 0 until keys.length()) {
-                val k = keys.getString(i); store[k]?.let { out.put(k, it) }
-            }
-            else -> store.forEach { (k, v) -> out.put(k, v) }
-        }
-        return out.toString()
-    }
-
-    private fun storageSet(payload: JSONObject) {
-        val items = payload.optJSONObject("items") ?: return
-        val store = load(extId(payload))
-        items.keys().forEach { store[it] = items.getString(it) }
-        persist(extId(payload))
-    }
-
-    private fun storageRemove(payload: JSONObject) {
-        val store = load(extId(payload))
-        val keys = payload.opt("keys")
-        when (keys) {
-            is String -> store.remove(keys)
-            is org.json.JSONArray -> for (i in 0 until keys.length()) store.remove(keys.getString(i))
-        }
-        persist(extId(payload))
+    private fun resolveInPage(caller: WebView?, reqId: String, reply: String?) {
+        if (caller == null || reqId.isBlank()) return
+        val js = "window.__rrfChromeResolve && window.__rrfChromeResolve(" +
+            "${JSONObject.quote(reqId)}, ${JSONObject.quote(reply ?: "null")});"
+        caller.post { caller.evaluateJavascript(js, null) }
     }
 }

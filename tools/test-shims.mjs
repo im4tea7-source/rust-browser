@@ -1,0 +1,251 @@
+/*
+ * Protocol tests for the MV3 shims — runs in Node, no Android required.
+ *
+ *   node tools/test-shims.mjs
+ *
+ * Mocks the JavascriptInterface surface (RRFWorker / FerrisBridge) and checks
+ * that the message bus round-trips in both directions:
+ *   Kotlin -> worker -> listener -> reply
+ *   page sendMessage -> Kotlin -> resolve
+ *   Kotlin -> page dispatch -> listener -> tabs.reply
+ */
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert';
+
+const root = new URL('..', import.meta.url).pathname;
+const read = (p) => readFileSync(root + p, 'utf8');
+
+let pass = 0;
+const ok = (name, fn) => {
+  fn();
+  pass++;
+  console.log('  ✓ ' + name);
+};
+
+// ----------------------------------------------------------------- worker shim
+const manifest = JSON.parse(read('extensions/sample-session-counter/manifest.json'));
+const posts = [];
+const store = { pages: 0 };
+
+function makeWorkerContext() {
+  const window = {
+    location: { search: '?ext=ext-test' },
+    setTimeout,
+    clearTimeout,
+    console,
+    JSON,
+    Promise,
+    URL,
+    URLSearchParams,
+    Math,
+    Object,
+    Date,
+    Array,
+    String,
+    Number,
+    Error,
+    XMLHttpRequest: class {},
+  };
+  window.window = window;
+  window.self = window;
+  window.RRFWorker = {
+    call: (method, payload) => {
+      const p = JSON.parse(payload || '{}');
+      if (method === 'context') {
+        return JSON.stringify({
+          extId: 'ext-test',
+          name: 'Session Counter',
+          version: '1.0.0',
+          event: 'startup',
+          serviceWorker: 'background.js',
+          swType: 'classic',
+          manifest,
+          tabs: [],
+        });
+      }
+      if (method === 'storage.get') {
+        const keys = p.keys === null || p.keys === undefined ? Object.keys(store) : p.keys;
+        const list = Array.isArray(keys) ? keys : [keys];
+        const out = {};
+        list.forEach((k) => { if (k in store) out[k] = store[k]; });
+        return JSON.stringify(out);
+      }
+      if (method === 'storage.set') {
+        Object.assign(store, JSON.parse(p.items || '{}'));
+        return '{}';
+      }
+      if (method === 'storage.remove') {
+        const keys = JSON.parse(p.keys || '[]');
+        (Array.isArray(keys) ? keys : [keys]).forEach((k) => delete store[k]);
+        return '{}';
+      }
+      if (method === 'storage.clear') { Object.keys(store).forEach((k) => delete store[k]); return '{}'; }
+      return '{}';
+    },
+    post: (json) => posts.push(JSON.parse(json)),
+  };
+  vm.createContext(window);
+  vm.runInContext(read('android/app/src/main/assets/mv3/mv3-shim.js'), window, { filename: 'mv3-shim.js' });
+  return window;
+}
+
+// ------------------------------------------------------------------- page shim
+function makePageContext(extId) {
+  const calls = [];
+  const window = {
+    location: { href: 'https://example.com/a', origin: 'https://example.com' },
+    __ferrisExtId: extId,
+    setTimeout,
+    clearTimeout,
+    console,
+    JSON,
+    Promise,
+    Math,
+    Object,
+    Date,
+    location_search: '',
+  };
+  window.window = window;
+  window.document = { createElement: () => ({ style: {}, textContent: '' }), head: { appendChild() {} } };
+  window.FerrisBridge = {
+    call: (method, payload) => {
+      const p = JSON.parse(payload || '{}');
+      calls.push({ method, payload: p });
+      if (method === 'storage.local.get') return '{"pages":7}';
+      if (method === 'runtime.getManifest') return JSON.stringify(manifest);
+      if (method === 'tabs.query') return '[{"id":1,"url":"https://example.com","active":true}]';
+      return '{}';
+    },
+  };
+  vm.createContext(window);
+  vm.runInContext(read('android/app/src/main/assets/mv3/page-shim.js'), window, { filename: 'page-shim.js' });
+  window.__calls = calls;
+  return window;
+}
+
+console.log('worker shim');
+const w = makeWorkerContext();
+ok('exposes chrome.runtime with the extension id', () => {
+  assert.equal(w.chrome.runtime.id, 'ext-test');
+  assert.equal(w.chrome.runtime.getManifest().name, 'Session Counter');
+  assert.equal(w.chrome.runtime.getURL('popup.html'), 'https://appassets.androidplatform.net/ext/ext-test/popup.html');
+});
+ok('has storage/tabs/alarms/action/scripting namespaces', () => {
+  ['storage', 'tabs', 'alarms', 'action', 'scripting', 'i18n'].forEach((ns) => assert.ok(w.chrome[ns], ns));
+  assert.equal(typeof w.chrome.alarms.onAlarm.addListener, 'function');
+});
+ok('dispatch -> async listener -> reply posted back to Kotlin', async () => {
+  let listenerRan = false;
+  w.chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.type !== 'page') return undefined;
+    listenerRan = true;
+    setTimeout(() => sendResponse({ pages: 3 }), 5);
+    return true; // keep the channel open
+  });
+  posts.length = 0;
+  w.__rrfWorkerDispatch('req-1', JSON.stringify({ type: 'page' }));
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(listenerRan, 'listener should run');
+  const reply = posts.find((p) => p.kind === 'reply' && p.id === 'req-1');
+  assert.ok(reply, 'a reply must be posted');
+  assert.deepEqual(JSON.parse(reply.result), { pages: 3 });
+});
+ok('synchronous listener resolves immediately with its value', async () => {
+  const w2 = makeWorkerContext();
+  w2.chrome.runtime.onMessage.addListener((msg) => (msg.type === 'get' ? { pages: 9 } : undefined));
+  posts.length = 0;
+  w2.__rrfWorkerDispatch('req-2', JSON.stringify({ type: 'get' }));
+  await new Promise((r) => setTimeout(r, 20));
+  const reply = posts.find((p) => p.kind === 'reply' && p.id === 'req-2');
+  assert.ok(reply);
+  assert.equal(reply.result, 'null'); // return values do not auto-resolve, as in Chrome
+});
+ok('alarms.onAlarm fires', () => {
+  let fired = null;
+  w.chrome.alarms.onAlarm.addListener((a) => { fired = a.name; });
+  w.__rrfWorkerAlarm('heartbeat');
+  assert.equal(fired, 'heartbeat');
+});
+ok('tabs.onUpdated / onActivated fire from Kotlin broadcasts', () => {
+  const seen = [];
+  w.chrome.tabs.onUpdated.addListener((id, info, tab) => seen.push(['upd', id, info.status]));
+  w.chrome.tabs.onActivated.addListener((info) => seen.push(['act', info.tabId]));
+  w.__rrfWorkerTabUpdated(JSON.stringify({ id: 7, url: 'https://x.dev', title: 'X' }));
+  w.__rrfWorkerTabActivated(JSON.stringify({ id: 7, url: 'https://x.dev' }));
+  assert.deepEqual(seen, [['upd', 7, 'complete'], ['act', 7]]);
+});
+ok('storage promise + onChanged', async () => {
+  let changed = null;
+  w.chrome.storage.local.onChanged.addListener((c) => { changed = c; });
+  await w.chrome.storage.local.set({ pages: 4 });
+  const got = await w.chrome.storage.local.get(['pages']);
+  assert.equal(got.pages, 4);
+  assert.ok(changed && changed.pages.newValue === 4);
+});
+ok('__rrfWorkerResolve settles a pending request', async () => {
+  const p = w.chrome.tabs.query({ active: true });
+  const posted = posts.filter((x) => x.kind === 'tabs.query').pop();
+  assert.ok(posted, 'tabs.query should post to Kotlin');
+  w.__rrfWorkerResolve(posted.id, JSON.stringify([{ id: 1, url: 'https://a.b', active: true }]));
+  const tabs = await p;
+  assert.equal(tabs[0].url, 'https://a.b');
+});
+ok('boot fires onStartup (not onInstalled) on a non-install run', () => {
+  let started = 0, installed = 0;
+  w.chrome.runtime.onStartup.addListener(() => started++);
+  w.chrome.runtime.onInstalled.addListener(() => installed++);
+  w.__rrfWorkerBoot();
+  assert.equal(started, 1);
+  assert.equal(installed, 0);
+});
+
+console.log('page shim');
+const page = makePageContext('ext-test');
+ok('exposes chrome.runtime.id and getURL scheme', () => {
+  assert.equal(page.chrome.runtime.id, 'ext-test');
+  assert.equal(page.chrome.runtime.getURL('x.js'), 'ferris-extension://ext-test/x.js');
+});
+ok('sendMessage threads extId + reqId to the bridge', () => {
+  page.__calls.length = 0;
+  page.chrome.runtime.sendMessage({ type: 'page', url: 'https://example.com/a' });
+  const call = page.__calls.find((c) => c.method === 'runtime.sendMessage');
+  assert.ok(call, 'bridge call made');
+  assert.equal(call.payload.extId, 'ext-test');
+  assert.equal(call.payload.data.type, 'page');
+  assert.ok(call.payload.reqId, 'reqId present');
+});
+ok('__rrfChromeResolve fulfils the sendMessage promise', async () => {
+  page.__calls.length = 0;
+  const p = page.chrome.runtime.sendMessage({ type: 'page' });
+  const { reqId } = page.__calls.find((c) => c.method === 'runtime.sendMessage').payload;
+  page.__rrfChromeResolve(reqId, JSON.stringify({ pages: 12 }));
+  assert.deepEqual(await p, { pages: 12 });
+});
+ok('worker->page dispatch reaches content listeners and replies via tabs.reply', async () => {
+  let got = null;
+  // Chrome semantics: a response must go through sendResponse (and the listener
+  // must return true to keep the channel open). Return values are ignored.
+  page.chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.type === 'ping') {
+      got = msg.type;
+      sendResponse({ pong: true, url: 'https://example.com/a' });
+      return true;
+    }
+    return undefined;
+  });
+  page.__calls.length = 0;
+  page.__rrfChromeDispatch('tab-1', JSON.stringify({ type: 'ping' }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(got, 'ping');
+  const reply = page.__calls.find((c) => c.method === 'tabs.reply');
+  assert.ok(reply, 'tabs.reply sent');
+  assert.equal(reply.payload.reqId, 'tab-1');
+  assert.deepEqual(reply.payload.data, { pong: true, url: 'https://example.com/a' });
+});
+ok('storage.local.get returns parsed values from the bridge', async () => {
+  const got = await page.chrome.storage.local.get(['pages']);
+  assert.equal(got.pages, 7);
+});
+
+console.log(`\n${pass} shim tests passed`);

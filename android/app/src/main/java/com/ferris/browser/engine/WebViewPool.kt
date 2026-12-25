@@ -52,8 +52,9 @@ class WebViewPool(private val context: Context) {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.safeBrowsingEnabled = true
             settings.userAgentString = if (prefs.desktopUa) DESKTOP_UA else null
-            // JS bridge for chrome.* polyfill
-            addJavascriptInterface(bridge, "FerrisBridge")
+            // JS bridge for chrome.* polyfill. One instance per WebView so async
+            // replies (extension messaging) can be routed back to this exact page.
+            addJavascriptInterface(PageBridge(bridge, this), "FerrisBridge")
             // Hardware acceleration + layer type for smooth scrolling
             setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
         }

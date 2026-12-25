@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RRF service worker</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0b1220; color: #dfe9ff;
+    font: 12px/1.4 ui-monospace, monospace; overflow: hidden; }
+  #status { padding: 2px 4px; opacity: .55; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="status">service worker</div>
+<script src="/mv3/mv3-shim.js"></script>
+<script>
+/*  Load the extension's background service_worker.
+ *  A dynamic <script> is used (rather than eval) so both classic scripts and
+ *  ES modules ("type": "module") execute with correct scoping and MIME type.
+ */
+(function () {
+  var ctx = {};
+  try { ctx = JSON.parse(RRFWorker.call('context', '{}')); } catch (e) {}
+  var id = ctx.extId || new URLSearchParams(location.search).get('ext') || '';
+  var sw = ctx.serviceWorker || '';
+  var status = document.getElementById('status');
+  if (!id || !sw) {
+    status.textContent = 'no service_worker declared';
+    return;
+  }
+  status.textContent = id + ' · ' + sw;
+  var script = document.createElement('script');
+  script.src = '/ext/' + id + '/' + sw.replace(/^\/+/, '');
+  if (ctx.swType === 'module') script.type = 'module';
+  script.onload = function () {
+    status.textContent = id + ' · running';
+    if (window.__rrfWorkerBoot) window.__rrfWorkerBoot();
+  };
+  script.onerror = function () {
+    status.textContent = id + ' · failed to load ' + sw;
+    if (window.__rrfWorkerError) window.__rrfWorkerError(script.src);
+  };
+  document.head.appendChild(script);
+})();
+</script>
+</body>
+</html>

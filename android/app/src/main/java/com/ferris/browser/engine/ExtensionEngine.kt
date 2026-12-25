@@ -34,6 +34,13 @@ class ExtensionEngine(private val context: Context) {
 
     fun extensionsDir(): File = File(context.filesDir, "extensions").apply { mkdirs() }
 
+    /** chrome.* shim injected into every page (kept as an asset so it stays readable). */
+    private val pageShim: String by lazy {
+        runCatching {
+            context.assets.open("mv3/page-shim.js").bufferedReader().use { it.readText() }
+        }.getOrDefault(ChromePolyfillFallback)
+    }
+
     /** Unzip an extension .zip (SAF InputStream) and register it. Returns the entity. */
     suspend fun importZip(input: FileInputStream, displayName: String): ExtensionEntity =
         withContext(Dispatchers.IO) {
@@ -116,8 +123,9 @@ class ExtensionEngine(private val context: Context) {
         val manifests = manifestsJson(extensions)
         val injectionsJson = try { FerrisNative.nativeInjectionsForUrl(manifests, url) } catch (_: UnsatisfiedLinkError) { "[]" }
         val arr = try { JSONArray(injectionsJson) } catch (_: Exception) { JSONArray() }
-        // Install chrome.* polyfill first (once per page).
-        webView.evaluateJavascript(CHROME_POLYFILL, null)
+        // Install the chrome.* shim first (once per page); it reads
+        // window.__ferrisExtId lazily, so it is safe to inject before any script.
+        webView.evaluateJavascript(pageShim, null)
         for (i in 0 until arr.length()) {
             val inj = arr.getJSONObject(i)
             val extId = inj.optString("extension_id")
@@ -161,11 +169,12 @@ class ExtensionEngine(private val context: Context) {
 
     companion object {
         /**
+         * Fallback used only if assets/mv3/page-shim.js cannot be read.
          * Minimal chrome.* polyfill backed by the native bridge (ChromeBridge).
          * Supports: storage.local/sync (in-memory + DataStore-backed via bridge),
          * runtime.getURL / sendMessage / onMessage, tabs.query, scripting.executeScript (basic).
          */
-        val CHROME_POLYFILL: String = """
+        val ChromePolyfillFallback: String = """
         (function(){
           if (window.chrome && window.chrome.__ferris) return;
           var extId = window.__ferrisExtId || 'unknown';

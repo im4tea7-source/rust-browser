@@ -26,7 +26,7 @@ Manifest V3 (MV3) engine** so you can install `.zip` extensions from the Chrome 
 ## 📲 Install the app (no Android Studio needed)
 
 1. Go to **[Releases](https://github.com/im4tea7-source/rust-browser/releases/latest)**
-2. Download `app-debug.apk`
+2. Download `RRF-Browser-<version>-arm64-v8a.apk` (1.8 MB, signed release build)
 3. On your phone: allow *"Install unknown apps"* for your browser/file manager, then tap the APK
 4. Open **RRF Browser** 🦀
 
@@ -72,6 +72,38 @@ Every push to `main` also builds a fresh APK under
 > `background.service_worker` is parsed and stored (shown in the manager); running a full
 > service-worker runtime inside WebView is the documented next step (see Roadmap).
 > This matches how VibeBrowser and other WebView browsers implement MV3 on Android.
+
+### ⚙️ MV3 `background.service_worker` runtime
+
+MV3 moved all background logic into a service worker. RRF Browser runs one per
+extension in a hidden WebView (`assets/mv3/worker.html`), pre-loaded with a
+`chrome.*` shim, and wires a real message bus between page contexts and workers:
+
+```
+page  ──runtime.sendMessage──▶  Kotlin ──__rrfWorkerDispatch──▶  worker
+page  ◀──__rrfChromeResolve──   Kotlin ◀──── reply (post)  ────  worker
+worker ──tabs.sendMessage──▶    Kotlin ──__rrfChromeDispatch──▶  page
+worker ◀──__rrfWorkerResolve──  Kotlin ◀──── tabs.reply  ──────  page
+```
+
+| API | Status |
+| --- | --- |
+| `runtime.onInstalled` / `onStartup` / `sendMessage` / `onMessage` / `getManifest` / `getURL` | ✅ |
+| `storage.local` / `.sync` (promise + callback, `onChanged`, JSON values, per-extension) | ✅ |
+| `tabs.query` / `get` / `getCurrent` / `sendMessage` / `create` / `update` / `onUpdated` / `onActivated` | ✅ |
+| `alarms.create` / `clear` / `onAlarm` (minute granularity, foreground) | ✅ |
+| `action.setBadgeText` / `setTitle` (badge shown in Settings → Extensions) | ✅ |
+| `scripting.executeScript({func})` | ✅ basic |
+| `runtime.connect` ports, `notifications`, `declarativeNetRequest` rule sets | ⚠️ stubs |
+
+Workers are reconciled against the installed-extension list (`sync()`), keep one
+warm WebView each while the app is running, and every request is guarded by a
+timeout so a dead worker can never hang a page.
+
+Protocol tests run in Node — no device needed:
+```bash
+node tools/test-shims.mjs     # 14 assertions across both shims
+```
 
 ### 📦 Bundled sample extensions (`extensions/`)
 - **Ferris Dark Reader** — CSS+JS injection, `chrome.storage`
@@ -136,7 +168,8 @@ ferris-browser/
 │           │                            # DownloadHandler, ReaderMode
 │           ├── data/                    # Room DB + DataStore settings
 │           └── ui/theme/Theme.kt        # Material You theme
-├── extensions/                 # 3 sample MV3 extensions
+├── extensions/                 # 4 sample MV3 extensions (one uses a service worker)
+├── tools/test-shims.mjs        # Node protocol tests for the chrome.* shims
 ├── scripts/                    # build-rust.sh, build-apk.sh, package-extensions.sh
 └── .github/workflows/android.yml
 ```

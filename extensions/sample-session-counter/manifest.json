@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Session Counter",
+  "version": "1.0.0",
+  "description": "Counts pages you visit via an MV3 background service worker and shows the total as a badge.",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Session Counter",
+    "default_popup": "popup.html"
+  }
+}

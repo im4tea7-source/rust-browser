@@ -1,0 +1,358 @@
+package com.ferris.browser.engine
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.MimeTypeMap
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewClientCompat
+import com.ferris.browser.data.ExtensionEntity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.net.URLDecoder
+
+/** Minimal tab description handed to extensions (chrome.tabs.Tab subset). */
+data class TabInfo(val id: Long, val url: String, val title: String, val active: Boolean)
+
+/**
+ * MV3 `background.service_worker` runtime.
+ *
+ * Each enabled extension whose manifest declares `background.service_worker`
+ * gets a hidden, 1dp WebView running a lightweight Chrome-API shim
+ * (`assets/mv3/mv3-shim.js`) plus the extension's own worker script. The shim
+ * exposes runtime / storage / tabs / alarms / action / scripting and talks to
+ * Kotlin through two JavascriptInterfaces:
+ *
+ *   RRFWorker.call(method, json) -> String   synchronous (context, storage)
+ *   RRFWorker.post(json)                     asynchronous (messages, alarms, tabs)
+ *
+ * Message routing forms a real bus across contexts:
+ *
+ *   page  --runtime.sendMessage-->  Kotlin  --__rrfWorkerDispatch--> worker
+ *   page  <--__rrfChromeResolve--   Kotlin  <----reply (post)------  worker
+ *   worker --tabs.sendMessage-->    Kotlin  --__rrfChromeDispatch--> page
+ *   worker <--__rrfWorkerResolve--  Kotlin  <---tabs.reply----------  page
+ *
+ * Workers live as long as the activity; `sync()` reconciles them whenever the
+ * installed-extension list changes. (Real Chrome terminates idle workers and
+ * cold-starts them on an event — we keep one warm per extension instead, which
+ * is simpler and costs ~1 MB each.)
+ */
+class ExtensionWorkerHost(
+    private val context: Context,
+    val storage: ExtensionStorage,
+) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val workers = LinkedHashMap<String, WebView>()
+    private var container: android.widget.FrameLayout? = null
+    private val pending = HashMap<String, (String?) -> Unit>()
+    private val alarms = HashMap<String, Runnable>()
+    private var seq = 0
+
+    /** Supplied by the activity. */
+    var extensionsProvider: () -> List<ExtensionEntity> = { emptyList() }
+    var tabsProvider: () -> List<TabInfo> = { emptyList() }
+    var onBadge: ((extId: String, text: String) -> Unit)? = null
+    var tabDispatcher: ((tabId: Long, reqId: String, json: String) -> Boolean)? = null
+    var tabOpener: ((url: String) -> Unit)? = null
+    var tabNavigator: ((tabId: Long, url: String) -> Unit)? = null
+    var codeInjector: ((tabId: Long, code: String) -> Unit)? = null
+    var onLog: ((String, String) -> Unit)? = null
+
+    // ------------------------------------------------------------------ setup
+    fun attachTo(parent: ViewGroup) {
+        if (container != null) return
+        val frame = android.widget.FrameLayout(context)
+        container = frame
+        parent.addView(frame, ViewGroup.LayoutParams(1, 1))
+    }
+
+    /** Start/stop workers so they match the currently installed extension set. */
+    fun sync(extensions: List<ExtensionEntity>) {
+        handler.post {
+            val wanted = extensions.filter { it.enabled && it.serviceWorkerPath.isNotBlank() }
+            val ids = wanted.map { it.id }.toSet()
+            workers.keys.toList().forEach { id -> if (id !in ids) stopWorker(id) }
+            wanted.forEach { ext -> if (workers[ext.id] == null) startWorker(ext) }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun startWorker(ext: ExtensionEntity) {
+        val wv = WebView(context)
+        wv.setBackgroundColor(0x00000000)
+        wv.settings.javaScriptEnabled = true
+        wv.settings.domStorageEnabled = true
+        wv.settings.allowFileAccess = false
+        wv.settings.allowContentAccess = false
+        wv.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+
+        val loader = WebViewAssetLoader.Builder()
+            .setDomain(ASSET_DOMAIN)
+            .addPathHandler("/mv3/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler("/ext/", ExtensionPathHandler())
+            .build()
+
+        wv.webViewClient = object : WebViewClientCompat() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                loader.shouldInterceptRequest(request.url)
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+        }
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                onLog?.invoke(ext.id, "[sw] ${msg.message()} (${msg.lineNumber()})")
+                return true
+            }
+        }
+        wv.addJavascriptInterface(WorkerBridge(this, ext.id, wv), "RRFWorker")
+        container?.addView(wv, ViewGroup.LayoutParams(1, 1))
+        workers[ext.id] = wv
+        wv.loadUrl("https://$ASSET_DOMAIN/mv3/worker.html?ext=${ext.id}")
+        onLog?.invoke(ext.id, "service worker started")
+    }
+
+    private fun stopWorker(extId: String) {
+        workers.remove(extId)?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.loadUrl("about:blank")
+            wv.destroy()
+        }
+        alarms.keys.filter { it.startsWith("$extId/") }.forEach { k ->
+            alarms.remove(k)?.let { handler.removeCallbacks(it) }
+        }
+        pending.keys.filter { it.startsWith(extId + "-") }.forEach { pending.remove(it) }
+        onLog?.invoke(extId, "service worker stopped")
+    }
+
+    fun stopAll() {
+        handler.post {
+            workers.keys.toList().forEach { stopWorker(it) }
+            pending.clear()
+            alarms.values.forEach { handler.removeCallbacks(it) }
+            alarms.clear()
+        }
+    }
+
+    // ------------------------------------------------- worker -> kotlin (sync)
+    /** `RRFWorker.call("context")` — who am I, and is this an install or a start? */
+    fun contextJson(extId: String): String {
+        val ext = extensionsProvider().firstOrNull { it.id == extId }
+        val prefs = context.getSharedPreferences("ext-runtime", Context.MODE_PRIVATE)
+        val seenKey = "version:$extId"
+        val seen = prefs.getString(seenKey, null)
+        val version = ext?.version ?: "0"
+        val event = if (seen != version) "installed" else "startup"
+        if (seen != version) prefs.edit().putString(seenKey, version).apply()
+        val manifest = try { JSONObject(ext?.manifestJson ?: "{}") } catch (_: Exception) { JSONObject() }
+        val bg = manifest.optJSONObject("background")
+        return JSONObject().apply {
+            put("extId", extId)
+            put("name", ext?.name ?: "")
+            put("version", version)
+            put("event", event)
+            put("serviceWorker", ext?.serviceWorkerPath ?: "")
+            put("swType", bg?.optString("type", "classic") ?: "classic")
+            put("manifest", manifest)
+            put("tabs", tabsJson())
+        }.toString()
+    }
+
+    // ---------------------------------------------- page -> worker messaging
+    /** Route a `chrome.runtime.sendMessage` from a page into the worker. */
+    fun deliverToWorker(extId: String, dataJson: String, onReply: (String?) -> Unit): Boolean {
+        val wv = workers[extId] ?: return false
+        val reqId = "$extId-${seq++}"
+        pending[reqId] = onReply
+        handler.post {
+            wv.evaluateJavascript(
+                "window.__rrfWorkerDispatch && window.__rrfWorkerDispatch(${JSONObject.quote(reqId)}, ${JSONObject.quote(dataJson)});",
+                null,
+            )
+        }
+        // Safety net: never leave a page promise hanging if the worker dies.
+        handler.postDelayed({ pending.remove(reqId)?.invoke("null") }, 15_000)
+        return true
+    }
+
+    /** A page answered a worker's `tabs.sendMessage`. */
+    fun onTabReply(reqId: String?, dataJson: String?) {
+        if (reqId.isNullOrBlank()) return
+        pending.remove(reqId)?.invoke(dataJson ?: "null")
+    }
+
+    // ---------------------------------------------- worker -> kotlin (async)
+    internal fun onWorkerPost(extId: String, wv: WebView, payloadJson: String) {
+        val p = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return
+        handler.post {
+            when (p.optString("kind")) {
+                "reply" -> pending.remove(p.optString("id"))?.invoke(p.optString("result", "null"))
+
+                "tabs.query" -> {
+                    val id = p.optString("id")
+                    val q = p.optJSONObject("query") ?: JSONObject()
+                    val tabs = tabsProvider()
+                    val filtered = when {
+                        q.has("active") && q.optBoolean("active") -> tabs.filter { it.active }
+                        q.has("url") -> tabs.filter { it.url.contains(q.optString("url")) }
+                        else -> tabs
+                    }
+                    wv.evaluateJavascript(resolveJs(id, tabsArray(filtered).toString()), null)
+                }
+
+                "tabs.sendMessage" -> {
+                    val reqId = p.optString("id")
+                    val tabId = p.optLong("tabId", -1L)
+                    val data = p.opt("data")?.toString() ?: "null"
+                    val dispatched = tabDispatcher?.invoke(tabId, reqId, data) ?: false
+                    if (dispatched) {
+                        pending[reqId] = { reply -> resolveInWorker(wv, reqId, reply) }
+                        handler.postDelayed({ pending.remove(reqId)?.invoke("null") }, 15_000)
+                    } else {
+                        resolveInWorker(wv, reqId, "null")
+                    }
+                }
+
+                "tabs.create" -> {
+                    val url = p.optString("url")
+                    tabOpener?.invoke(url)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "{}"), null)
+                }
+
+                "tabs.update" -> {
+                    val tabId = p.optLong("tabId", -1L)
+                    val url = p.optString("url")
+                    if (url.isNotBlank()) tabNavigator?.invoke(tabId, url)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "{}"), null)
+                }
+
+                "scripting.executeScript" -> {
+                    val tabId = p.optLong("tabId", -1L)
+                    val code = p.optString("code")
+                    if (code.isNotBlank()) codeInjector?.invoke(tabId, code)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), """{"ok":true}"""), null)
+                }
+
+                "action.setBadgeText", "action.setTitle" -> {
+                    val text = p.optString("text")
+                    onBadge?.invoke(extId, text)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
+                "alarms.create" -> {
+                    val name = p.optString("name", "")
+                    val delayMs = (p.optDouble("delayInMinutes", 0.0) * 60_000).toLong()
+                    val periodMs = (p.optDouble("periodInMinutes", 0.0) * 60_000).toLong()
+                    scheduleAlarm(extId, name, delayMs, periodMs)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
+                "alarms.clear" -> {
+                    val key = "$extId/${p.optString("name", "")}"
+                    alarms.remove(key)?.let { handler.removeCallbacks(it) }
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "true"), null)
+                }
+
+                "log" -> onLog?.invoke(extId, p.optString("message"))
+
+                else -> {
+                    // unknown op: resolve so the JS promise never hangs
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+            }
+        }
+    }
+
+    private fun resolveJs(id: String, json: String): String =
+        "window.__rrfWorkerResolve && window.__rrfWorkerResolve(${JSONObject.quote(id)}, ${JSONObject.quote(json)});"
+
+    private fun resolveInWorker(wv: WebView, id: String, json: String?) {
+        wv.post { wv.evaluateJavascript(resolveJs(id, json ?: "null"), null) }
+    }
+
+    private fun scheduleAlarm(extId: String, name: String, delayMs: Long, periodMs: Long) {
+        val key = "$extId/$name"
+        alarms.remove(key)?.let { handler.removeCallbacks(it) }
+        if (delayMs <= 0 && periodMs <= 0) return
+        lateinit var runnable: Runnable
+        runnable = Runnable {
+            workers[extId]?.evaluateJavascript(
+                "window.__rrfWorkerAlarm && window.__rrfWorkerAlarm(${JSONObject.quote(name)});", null,
+            )
+            if (periodMs > 0) handler.postDelayed(runnable, periodMs)
+        }
+        alarms[key] = runnable
+        handler.postDelayed(runnable, if (delayMs > 0) delayMs else periodMs)
+    }
+
+    // ------------------------------------------------------------ tab events
+    fun notifyTabUpdated(tabId: Long, url: String, title: String) {
+        val payload = JSONObject().apply { put("id", tabId); put("url", url); put("title", title) }
+        broadcast("__rrfWorkerTabUpdated", payload.toString())
+    }
+
+    fun notifyTabActivated(tabId: Long, url: String) {
+        val payload = JSONObject().apply { put("id", tabId); put("url", url) }
+        broadcast("__rrfWorkerTabActivated", payload.toString())
+    }
+
+    private fun broadcast(fn: String, json: String) {
+        handler.post {
+            workers.values.forEach { wv ->
+                wv.evaluateJavascript("window.$fn && window.$fn(${JSONObject.quote(json)});", null)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- helpers
+    fun tabsJson(): String = tabsArray(tabsProvider()).toString()
+
+    private fun tabsArray(tabs: List<TabInfo>): JSONArray {
+        val arr = JSONArray()
+        tabs.forEach { t ->
+            arr.put(JSONObject().apply {
+                put("id", t.id); put("url", t.url); put("title", t.title)
+                put("active", t.active); put("index", arr.length())
+            })
+        }
+        return arr
+    }
+
+    fun workerCount(): Int = workers.size
+
+    internal fun log(extId: String, msg: String) {
+        Log.d("RRF-Ext", "$extId: $msg")
+    }
+
+    /** Serves `<ext-id>/<path>` out of each extension's private install dir. */
+    private inner class ExtensionPathHandler : WebViewAssetLoader.PathHandler {
+        override fun handle(path: String): WebResourceResponse? {
+            val decoded = runCatching { URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
+            val slash = decoded.indexOf('/')
+            if (slash <= 0) return null
+            val extId = decoded.substring(0, slash)
+            val rel = decoded.substring(slash + 1).ifBlank { "index.html" }
+            val ext = extensionsProvider().firstOrNull { it.id == extId } ?: return null
+            val base = File(ext.installDir)
+            val file = File(base, rel)
+            if (!file.canonicalPath.startsWith(base.canonicalPath) || !file.isFile) return null
+            val mime = MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+            return WebResourceResponse(mime, "utf-8", FileInputStream(file))
+        }
+    }
+
+    companion object {
+        const val ASSET_DOMAIN = "appassets.androidplatform.net"
+    }
+}
