@@ -46,6 +46,12 @@ class ExtensionEngine(private val context: Context) {
      * and `<script src>` tags, `fetch()` and module imports all fail against a
      * custom scheme or `loadDataWithBaseURL`, which is why popups rendered blank.
      */
+    /** Latest extension list, pushed in by the UI layer (the loader runs off-thread). */
+    @Volatile
+    private var cachedExtensions: List<ExtensionEntity> = emptyList()
+
+    fun cacheExtensions(list: List<ExtensionEntity>) { cachedExtensions = list }
+
     val assetLoader: WebViewAssetLoader by lazy {
         WebViewAssetLoader.Builder()
             .setDomain(ASSET_DOMAIN)
@@ -66,7 +72,7 @@ class ExtensionEngine(private val context: Context) {
         if (slash <= 0) return null
         val extId = decoded.substring(0, slash)
         val rel = decoded.substring(slash + 1).ifBlank { "index.html" }
-        val ext = cachedExtensions().firstOrNull { it.id == extId } ?: return null
+        val ext = cachedExtensions.firstOrNull { it.id == extId } ?: return null
         val base = File(ext.installDir)
         val file = File(base, rel)
         if (!file.canonicalPath.startsWith(base.canonicalPath) || !file.isFile) return null
@@ -74,12 +80,6 @@ class ExtensionEngine(private val context: Context) {
             .getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
         return WebResourceResponse(mime, "utf-8", FileInputStream(file))
     }
-
-    /** Latest extension list, pushed in by the UI layer (the loader runs off-thread). */
-    @Volatile
-    private var cachedExtensions: List<ExtensionEntity> = emptyList()
-
-    fun cacheExtensions(list: List<ExtensionEntity>) { cachedExtensions = list }
 
     /** Read any bundled asset (shims, store helper) with a small cache. */
     fun asset(path: String): String = assetCache.getOrPut(path) {

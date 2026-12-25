@@ -312,11 +312,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun themeDisplayName(id: String): String =
-        com.ferris.browser.ui.aero.FerrisThemes.firstOrNull { it.id == id }?.name ?: id
+        com.ferris.browser.ui.aero.FerrisThemes.firstOrNull { it.id == id }?.label ?: id
 
     /** Flip between phone and desktop rendering for every open tab. */
     private fun setDesktopMode(enabled: Boolean) {
-        scope.launch { app.settings.setDesktopUa(enabled) }
+        lifecycleScope.launch { app.settings.setDesktopUa(enabled) }
         settingsState = settingsState.copy(desktopUa = enabled)
         tabs.forEach { tab ->
             app.webViewPool.webViewFor(tab.id)?.let { wv ->
