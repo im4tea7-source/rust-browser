@@ -34,6 +34,15 @@ class ExtensionEngine(private val context: Context) {
 
     fun extensionsDir(): File = File(context.filesDir, "extensions").apply { mkdirs() }
 
+    /** Read any bundled asset (shims, store helper) with a small cache. */
+    fun asset(path: String): String = assetCache.getOrPut(path) {
+        runCatching {
+            context.assets.open(path).bufferedReader().use { it.readText() }
+        }.getOrDefault("")
+    }
+
+    private val assetCache = HashMap<String, String>()
+
     /** chrome.* shim injected into every page (kept as an asset so it stays readable). */
     private val pageShim: String by lazy {
         runCatching {

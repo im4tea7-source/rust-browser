@@ -36,8 +36,10 @@ jobs:
           for f in android/app/src/main/assets/mv3/*.js extensions/*/*.js; do
             node --check "$f"
           done
-      - name: Protocol tests
+      - name: Protocol tests (chrome.* shims)
         run: node tools/test-shims.mjs
+      - name: Web Store page script tests
+        run: node tools/test-webstore.mjs
 
   build-apk:
     name: Build debug APK

@@ -125,6 +125,8 @@ class MainActivity : ComponentActivity() {
     private var showStoreInput by mutableStateOf(false)
     private var storeInput by mutableStateOf("")
     private var storeBusy by mutableStateOf(false)
+    private val storeInstallsInFlight = mutableSetOf<String>()
+    private val storeScriptDone = java.util.WeakHashMap<WebView, Boolean>()
     private var extLogs by mutableStateOf<Map<String, String>>(emptyMap())
     private var customViewCallback by mutableStateOf<WebChromeClient.CustomViewCallback?>(null)
 
@@ -202,6 +204,16 @@ class MainActivity : ComponentActivity() {
         app.chromeBridge.manifestProvider = { id ->
             extensionsState.firstOrNull { it.id == id }?.manifestJson ?: "{}"
         }
+        app.chromeBridge.webStoreStatus = { storeId ->
+            val extId = storePrefs.getString(storeId, null)
+            val ext = extensionsState.firstOrNull { it.id == extId }
+            if (ext != null) {
+                org.json.JSONObject().put("installed", true).put("name", ext.name).toString()
+            } else {
+                org.json.JSONObject().put("installed", false).toString()
+            }
+        }
+        app.chromeBridge.webStoreInstall = { id, pageUrl, done -> webStoreInstall(id, pageUrl, done) }
         workerHost = host
     }
 
@@ -212,6 +224,110 @@ class MainActivity : ComponentActivity() {
             "${org.json.JSONObject.quote(reqId)}, ${org.json.JSONObject.quote(dataJson)});"
         wv.post { wv.evaluateJavascript(js, null) }
         return true
+    }
+
+    // ------------------------------------------------------------------
+    // Chrome Web Store integration
+    // ------------------------------------------------------------------
+    private val storePrefs by lazy { getSharedPreferences("webstore", MODE_PRIVATE) }
+
+    /** True for both the new and the legacy store hosts. */
+    private fun isStoreUrl(url: String): Boolean =
+        url.startsWith("https://chromewebstore.google.com") ||
+            url.startsWith("https://chrome.google.com/webstore") ||
+            url.startsWith("https://chrome.google.com/webstorecatalog")
+
+    /**
+     * Google shows "available on desktop" whenever the UA looks like a WebView,
+     * so store pages get a desktop Chrome UA. Everything else keeps the normal
+     * (mobile) UA unless the user asked for desktop mode in Settings.
+     */
+    private fun applyUserAgent(wv: WebView, url: String) {
+        val wanted = if (isStoreUrl(url) || settingsState.desktopUa) WebViewPool.DESKTOP_UA else null
+        if (wv.settings.userAgentString != wanted) runCatching { wv.settings.userAgentString = wanted }
+    }
+
+    /**
+     * Google decides "available on desktop" from `navigator.userAgent` / UA-CH,
+     * which the WebSettings UA string does not reliably change. A document-start
+     * script (runs before any page JS) pins both on store origins.
+     */
+    private fun installStoreDocumentScript(wv: WebView) {
+        if (storeScriptDone.putIfAbsent(wv, true) != null) return
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(
+                androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT
+            )
+        ) return
+        val ua = org.json.JSONObject.quote(WebViewPool.DESKTOP_UA)
+        val js = """
+            (function(){
+              try {
+                var DESKTOP_UA = $ua;
+                Object.defineProperty(navigator, 'userAgent', { get: function(){ return DESKTOP_UA; }, configurable: true });
+                Object.defineProperty(navigator, 'platform', { get: function(){ return 'Win32'; }, configurable: true });
+                Object.defineProperty(navigator, 'vendor', { get: function(){ return 'Google Inc.'; }, configurable: true });
+                Object.defineProperty(navigator, 'appVersion', { get: function(){ return DESKTOP_UA.replace('Mozilla/', ''); }, configurable: true });
+                if (navigator.userAgentData) {
+                  var brands = [
+                    { brand: 'Chromium', version: '131' },
+                    { brand: 'Google Chrome', version: '131' },
+                    { brand: 'Not_A Brand', version: '24' }
+                  ];
+                  var high = {
+                    architecture: 'x86', bitness: '64', model: '', platform: 'Windows',
+                    platformVersion: '10.0.0', uaFullVersion: '131.0.6778.135', wow64: false,
+                    fullVersionList: brands
+                  };
+                  Object.defineProperty(navigator, 'userAgentData', {
+                    configurable: true,
+                    get: function(){
+                      return {
+                        brands: brands, mobile: false, platform: 'Windows',
+                        getHighEntropyValues: function(){ return Promise.resolve(high); },
+                        toJSON: function(){ return { brands: brands, mobile: false, platform: 'Windows' }; }
+                      };
+                    }
+                  });
+                }
+              } catch (e) { /* navigator may be locked down */ }
+            })();
+        """.trimIndent()
+        runCatching {
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                wv,
+                js,
+                setOf(
+                    "https://chromewebstore.google.com",
+                    "https://chrome.google.com",
+                    "https://chromewebstore.googleusercontent.com",
+                ),
+            )
+        }
+    }
+
+    /** Install a store id, record it, refresh the extension list and notify the page. */
+    private fun webStoreInstall(id: String, pageUrl: String, done: (Boolean, String) -> Unit) {
+        if (id in storeInstallsInFlight) { done(false, "Already installing…"); return }
+        storeInstallsInFlight.add(id)
+        lifecycleScope.launch {
+            try {
+                val installer = com.ferris.browser.engine.WebStoreInstaller(this@MainActivity, app.extensionEngine)
+                val res = installer.install(id)
+                app.db.extensionDao().upsert(res.entity)
+                storePrefs.edit().putString(res.storeId, res.entity.id).apply()
+                extensionsState = app.db.extensionDao().all()
+                workerHost?.sync(extensionsState)
+                val msg = res.entity.name + (if (res.signatureVerified) " · verified" else "")
+                android.widget.Toast.makeText(this@MainActivity, "Installed $msg", android.widget.Toast.LENGTH_LONG).show()
+                done(true, "Added " + res.entity.name)
+            } catch (e: Exception) {
+                val msg = e.message ?: "unknown error"
+                android.widget.Toast.makeText(this@MainActivity, "Install failed: $msg", android.widget.Toast.LENGTH_LONG).show()
+                done(false, msg.take(90))
+            } finally {
+                storeInstallsInFlight.remove(id)
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -227,7 +343,10 @@ class MainActivity : ComponentActivity() {
             if (url.startsWith("http")) url else "https://duckduckgo.com/?q=${url.replace(" ", "+")}"
         }
         tab.url = resolved; omniboxText = resolved
-        activeWebView()?.loadUrl(resolved)
+        activeWebView()?.let { wv ->
+            applyUserAgent(wv, resolved)
+            wv.loadUrl(resolved)
+        }
         // Security check
         securityWarning = try {
             val reason = FerrisNative.nativeSuspiciousReason(resolved)
@@ -245,6 +364,7 @@ class MainActivity : ComponentActivity() {
         tabs.add(tab); activeTabId = tab.id; omniboxText = url
         val wv = app.webViewPool.obtain(tab.id, settingsState, app.chromeBridge)
         attachClients(wv, tab)
+        applyUserAgent(wv, url)
         wv.loadUrl(url)
         showTabSwitcher = false
     }
@@ -274,9 +394,33 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun attachClients(wv: WebView, tab: BrowserTab) {
+        installStoreDocumentScript(wv)
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
+
+                // The store's own "Add to Chrome" ends up here when it falls back
+                // to a navigation; capture it and run our verified installer.
+                if (request.url.host == "clients2.google.com" && url.contains("service/update2/crx")) {
+                    val decoded = android.net.Uri.decode(url)
+                    val id = Regex("[a-p]{32}").find(decoded)?.value
+                    if (id != null) {
+                        webStoreInstall(id, url) { ok, message ->
+                            runOnUiThread {
+                                android.widget.Toast.makeText(
+                                    this@MainActivity,
+                                    if (ok) message else "Install failed: $message",
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
+                        return true
+                    }
+                }
+
+                // Keep the desktop UA when crossing into (or out of) the store.
+                applyUserAgent(view, url)
+
                 // ferris-extension:// scheme -> serve from extension files
                 if (url.startsWith("ferris-extension://")) {
                     val rest = url.removePrefix("ferris-extension://")
@@ -305,6 +449,19 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 tab.url = url; tab.isLoading = true; tab.progress = 0
                 if (activeTabId == tab.id) omniboxText = url
+                // Store pages reached through JS/history get the desktop UA too;
+                // one reload at most (guarded by the View tag) avoids a loop.
+                if (isStoreUrl(url) && !settingsState.desktopUa &&
+                    view.settings.userAgentString != WebViewPool.DESKTOP_UA &&
+                    view.tag != "store-ua"
+                ) {
+                    view.tag = "store-ua"
+                    applyUserAgent(view, url)
+                    view.post { view.reload() }
+                } else if (!isStoreUrl(url) && view.tag == "store-ua" && !settingsState.desktopUa) {
+                    view.tag = null
+                    applyUserAgent(view, url)
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -327,6 +484,12 @@ class MainActivity : ComponentActivity() {
                 }
                 // chrome.tabs.onUpdated for service workers
                 workerHost?.notifyTabUpdated(tab.id, url, tab.title)
+
+                // Chrome Web Store: add our own install button + fix the UA banner.
+                if (isStoreUrl(url)) {
+                    val storeJs = app.extensionEngine.asset("mv3/webstore.js")
+                    if (storeJs.isNotEmpty()) view.evaluateJavascript(storeJs, null)
+                }
                 // Cosmetic ad hiding
                 if (settingsState.blockerEnabled && settingsState.cosmeticHiding) {
                     // Rust blocker generates the cosmetic filter list; inject it as a <style>.

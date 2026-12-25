@@ -611,6 +611,7 @@ store link ──▶ rust: id + update-check URL
     <div class="tname">HTTP 204</div><div class="t3d">network caveat</div><div class="tsub" style="color:#F0C09A">store refuses some networks</div>
   </div>
 </div>
+<p class="sub" style="margin-top:14px"><b>Browsing the store:</b> detail pages get a desktop-Chrome identity injected at <i>document start</i> (<code>navigator.userAgent</code>, <code>platform</code>, <code>userAgentData</code>), plus an injected <b>“＋ Add to RRF Browser”</b> button — so the “install on desktop” wall never appears, and the store's own install click is captured at the <code>update2/crx</code> boundary.</p>
 <p class="sub" style="margin-top:14px"><b>Tests:</b> <code>Crx3Test</code> builds real CRX3 containers in-process (RSA keypair + protobuf header + zip) and asserts parse, id derivation, valid signature, tampered payload, wrong id and corrupted signature — all on the JVM in CI.</p>
 <h1 style="margin-top:46px">⚙️ MV3 service workers — the message bus</h1>
 <p class="sub">Extensions no longer stop at content scripts: each one gets a hidden WebView running its <code>background.service_worker</code>, with a <code>chrome.*</code> shim and a real bus in both directions.</p>

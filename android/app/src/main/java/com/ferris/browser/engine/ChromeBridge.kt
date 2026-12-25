@@ -38,6 +38,10 @@ class ChromeBridge(
     /** chrome.runtime.getManifest() for a page context (sync, no Room on this thread). */
     var manifestProvider: (String) -> String = { "{}" }
 
+    /** Chrome Web Store helper injected into store pages (see assets/mv3/webstore.js). */
+    var webStoreStatus: ((String) -> String)? = null
+    var webStoreInstall: ((String, String, (Boolean, String) -> Unit) -> Unit)? = null
+
     /** JSON array of the open tabs, for chrome.tabs.query in page contexts. */
     var tabsProvider: () -> String = { "[]" }
 
@@ -75,6 +79,25 @@ class ChromeBridge(
             "tabs.query" -> tabsProvider()
             "tabs.getCurrent" -> tabsProvider()
             "scripting.executeScript" -> """{"ok":true}"""
+
+            // Chrome Web Store: {"installed":true,"name":"…"} for the store button
+            "webstore.status" -> try {
+                webStoreStatus?.invoke(payload.optString("id")) ?: "{}"
+            } catch (_: Exception) { "{}" }
+
+            "webstore.install" -> {
+                val id = payload.optString("id")
+                val callerWv = caller
+                if (id.length == 32) {
+                    webStoreInstall?.invoke(id, payload.optString("url")) { ok, message ->
+                        val js = "window.__rrfStoreResult && window.__rrfStoreResult(" +
+                            (if (ok) "true" else "false") + ", " +
+                            JSONObject.quote(message) + ");"
+                        callerWv?.post { callerWv.evaluateJavascript(js, null) }
+                    }
+                }
+                "{}"
+            }
 
             // page answered a worker-initiated tabs.sendMessage
             "tabs.reply" -> {

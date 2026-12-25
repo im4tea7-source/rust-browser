@@ -122,6 +122,19 @@ pipeline, not a rename:
 | 4 | `Crx3.verify` | **identity**: `SHA-256(publicKey)[0..16] → a–p` must equal the requested id (and the `crx_id` inside `SignedData`); **integrity**: `SHA256withRSA` over `"CRX3 SignedData\0" \| len \| signed_header_data \| zip` |
 | 5 | `ExtensionEngine` | Only then is the zip payload extracted and the MV3 manifest parsed by Rust |
 
+**Browsing the store works too.** Google refuses to offer installation to a
+WebView ("available on desktop"), so store pages get three treatments:
+
+1. a **desktop Chrome UA** plus a `WebViewFeature.DOCUMENT_START_SCRIPT` that
+   pins `navigator.userAgent`, `navigator.platform` and `navigator.userAgentData`
+   *before* Google's JS runs,
+2. an injected **"Add to RRF Browser"** glass button on every detail page
+   (`assets/mv3/webstore.js`) that calls the native CRX3 pipeline and shows
+   *Added · verified* when done,
+3. navigation interception — if Google's own button falls back to
+   `clients2.google.com/service/update2/crx`, the request is captured and
+   installed natively instead of downloading a file.
+
 A package that fails either check is never unpacked. `Install .zip / .crx file`
 uses the same verifier for side-loaded CRX files.
 
