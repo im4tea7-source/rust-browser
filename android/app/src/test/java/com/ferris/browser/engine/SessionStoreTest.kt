@@ -40,6 +40,42 @@ class SessionStoreTest {
     }
 
     @Test
+    fun `round trips tab groups and membership`() {
+        val s = store()
+        s.save(
+            listOf(
+                SavedTab("https://a.example/", "A", false, false, groupId = 7),
+                SavedTab("https://b.example/", "B", false, false, groupId = 7),
+                SavedTab("https://c.example/", "C", false, false),
+            ),
+            activeIndex = 0,
+            groups = listOf(SavedGroup(7, "Research", colorIndex = 3, collapsed = true)),
+        )
+        val loaded = s.load()!!
+        assertEquals(1, loaded.groups.size)
+        val g = loaded.groups[0]
+        assertEquals(7L, g.id)
+        assertEquals("Research", g.name)
+        assertEquals(3, g.colorIndex)
+        assertTrue(g.collapsed)
+        assertEquals(7L, loaded.tabs[0].groupId)
+        assertEquals(7L, loaded.tabs[1].groupId)
+        assertNull(loaded.tabs[2].groupId)
+    }
+
+    @Test
+    fun `old sessions without groups still load`() {
+        val f = File(tmp.root, "session.json")
+        f.writeText(
+            """{"savedAt":1,"activeIndex":0,"tabs":[{"url":"https://a.example/","title":"A"}]}""",
+        )
+        val loaded = SessionStore(f).load()!!
+        assertEquals(1, loaded.tabs.size)
+        assertTrue(loaded.groups.isEmpty())
+        assertNull(loaded.tabs[0].groupId)
+    }
+
+    @Test
     fun `missing file loads as null`() {
         assertNull(store().load())
     }

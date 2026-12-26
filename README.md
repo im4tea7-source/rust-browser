@@ -105,6 +105,21 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 🗂️ Tab groups (v2.3.0)
+
+Named, coloured groups in the tab switcher:
+
+* **Group header** — colour dot, name, tab count, collapse/expand, `+` for a new
+  tab inside the group, pencil to rename/recolour/delete inline
+* **Assign** — the label icon on any tab card opens a chips row: pick a group,
+  create a new one, or remove the tab from its group
+* **Open in new group** — long-press a link; the page opens in a freshly created
+  colour-coded group
+* Collapsing a group hides its tabs but keeps them loaded; deleting a group
+  leaves its tabs open (they become ungrouped)
+* Groups and membership persist through session restore (`SavedGroup`), and old
+  sessions without groups still load
+
 ### 💾 Session restore · downloads list · long-press menu (v2.2.0)
 
 **Session / tab restore** — the tab list is written to `filesDir/session.json` on

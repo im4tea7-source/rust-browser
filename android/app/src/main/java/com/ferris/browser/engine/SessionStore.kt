@@ -11,9 +11,23 @@ data class SavedTab(
     val title: String,
     val startPage: Boolean,
     val pinned: Boolean,
+    val groupId: Long? = null,
 )
 
-data class SavedSession(val tabs: List<SavedTab>, val activeIndex: Int, val savedAt: Long)
+/** A named, coloured tab group (v2.3.0). */
+data class SavedGroup(
+    val id: Long,
+    val name: String,
+    val colorIndex: Int,
+    val collapsed: Boolean = false,
+)
+
+data class SavedSession(
+    val tabs: List<SavedTab>,
+    val activeIndex: Int,
+    val savedAt: Long,
+    val groups: List<SavedGroup> = emptyList(),
+)
 
 /**
  * Session / tab restore (v2.2.0).
@@ -29,7 +43,7 @@ data class SavedSession(val tabs: List<SavedTab>, val activeIndex: Int, val save
 class SessionStore(private val file: File) {
     constructor(context: Context) : this(File(context.filesDir, "session.json"))
 
-    fun save(tabs: List<SavedTab>, activeIndex: Int) {
+    fun save(tabs: List<SavedTab>, activeIndex: Int, groups: List<SavedGroup> = emptyList()) {
         if (tabs.isEmpty()) {
             file.delete()
             return
@@ -50,6 +64,18 @@ class SessionStore(private val file: File) {
                 )
             }
             root.put("tabs", arr)
+            val garr = JSONArray()
+            groups.forEach { g ->
+                garr.put(
+                    JSONObject().apply {
+                        put("id", g.id)
+                        put("name", g.name)
+                        put("colorIndex", g.colorIndex)
+                        put("collapsed", g.collapsed)
+                    },
+                )
+            }
+            root.put("groups", garr)
             file.writeText(root.toString())
         }
     }
@@ -70,14 +96,31 @@ class SessionStore(private val file: File) {
                         title = o.optString("title"),
                         startPage = o.optBoolean("startPage", false),
                         pinned = o.optBoolean("pinned", false),
+                        groupId = if (o.has("groupId") && !o.isNull("groupId")) o.optLong("groupId") else null,
                     ),
                 )
             }
             if (tabs.isEmpty()) return null
+            val garr = root.optJSONArray("groups")
+            val groups = ArrayList<SavedGroup>()
+            if (garr != null) {
+                for (i in 0 until garr.length()) {
+                    val o = garr.optJSONObject(i) ?: continue
+                    groups.add(
+                        SavedGroup(
+                            id = o.optLong("id"),
+                            name = o.optString("name").ifBlank { "Group" },
+                            colorIndex = o.optInt("colorIndex", 0),
+                            collapsed = o.optBoolean("collapsed", false),
+                        ),
+                    )
+                }
+            }
             SavedSession(
                 tabs = tabs,
                 activeIndex = root.optInt("activeIndex", 0).coerceIn(0, tabs.size - 1),
                 savedAt = root.optLong("savedAt", 0L),
+                groups = groups,
             )
         }.getOrNull()
     }

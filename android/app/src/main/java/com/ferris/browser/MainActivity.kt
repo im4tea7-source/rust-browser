@@ -81,6 +81,18 @@ import java.io.File
  * (progress sliver, back/forward enablement, favicon, title) repaints on change
  * without recomposing the whole screen.
  */
+/** A named, coloured set of tabs (v2.3.0). */
+class TabGroup(
+    val id: Long,
+    name: String,
+    colorIndex: Int,
+    collapsed: Boolean = false,
+) {
+    var name by mutableStateOf(name)
+    var colorIndex by mutableStateOf(colorIndex)
+    var collapsed by mutableStateOf(collapsed)
+}
+
 class BrowserTab(
     val id: Long,
     url: String,
@@ -98,11 +110,15 @@ class BrowserTab(
     var progress by mutableStateOf(0)
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
+    /** Tab group membership, null when ungrouped. */
+    var groupId by mutableStateOf<Long?>(null)
 }
 
 class MainActivity : ComponentActivity() {
     private var nextTabId = 1L
     private val tabs = mutableStateListOf<BrowserTab>()
+    private val groups = mutableStateListOf<TabGroup>()
+    private var nextGroupId = 1L
     private lateinit var sessionStore: com.ferris.browser.engine.SessionStore
     private lateinit var downloadStore: com.ferris.browser.engine.DownloadStore
     private var restoreApplied = false
@@ -416,10 +432,17 @@ class MainActivity : ComponentActivity() {
         if (saved.isEmpty()) return
         // Drop the placeholder tab; there is nothing to release yet (no WebView).
         tabs.clear()
+        groups.clear()
+        nextGroupId = 1L
+        session.groups.forEach { g ->
+            groups.add(TabGroup(g.id, g.name, g.colorIndex, g.collapsed))
+            if (g.id >= nextGroupId) nextGroupId = g.id + 1
+        }
         saved.forEach { s ->
             val tab = BrowserTab(id = nextTabId++, url = s.url, title = s.title)
             tab.startPage = s.startPage
             tab.isPinned = s.pinned
+            tab.groupId = if (s.groupId != null && groups.any { it.id == s.groupId }) s.groupId else null
             tabs.add(tab)
         }
         val active = tabs[session.activeIndex.coerceIn(0, tabs.size - 1)]
@@ -433,6 +456,51 @@ class MainActivity : ComponentActivity() {
         ).show()
     }
 
+    // ---------------------------------------------------------------- tab groups
+    private fun createGroup(name: String = "", colorIndex: Int = -1): TabGroup {
+        val idx = if (colorIndex >= 0) colorIndex else groups.size
+        val group = TabGroup(
+            id = nextGroupId++,
+            name = name.ifBlank { "Group ${groups.size + 1}" },
+            colorIndex = idx % 8,
+        )
+        groups.add(group)
+        return group
+    }
+
+    /** New tab created directly inside a group ("Open in new group", group header +). */
+    private fun newTabInGroup(groupId: Long, url: String = settingsState.homepage) {
+        val tab = BrowserTab(id = nextTabId++, url = url)
+        tab.groupId = groupId
+        tab.startPage = false
+        tabs.add(tab)
+        switchTab(tab.id)
+        saveSession()
+    }
+
+    /** Open a link in a brand-new group — the "Open in new group" menu action. */
+    private fun openInNewGroup(url: String) {
+        val group = createGroup()
+        newTabInGroup(group.id, url)
+        android.widget.Toast.makeText(
+            this,
+            "Opened in ${group.name}",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun assignTabToGroup(tabId: Long, groupId: Long?) {
+        tabs.firstOrNull { it.id == tabId }?.groupId = groupId
+        saveSession()
+    }
+
+    private fun deleteGroup(groupId: Long) {
+        // Tabs stay open; they simply become ungrouped.
+        tabs.forEach { if (it.groupId == groupId) it.groupId = null }
+        groups.removeAll { it.id == groupId }
+        saveSession()
+    }
+
     /** Persist the current tab list (private tabs are never saved). */
     private fun saveSession() {
         val visible = tabs.filter { !it.isPrivate }
@@ -444,9 +512,18 @@ class MainActivity : ComponentActivity() {
                     title = it.title,
                     startPage = it.startPage,
                     pinned = it.isPinned,
+                    groupId = it.groupId,
                 )
             },
             if (activeIdx < 0) 0 else activeIdx,
+            groups.map {
+                com.ferris.browser.engine.SavedGroup(
+                    id = it.id,
+                    name = it.name,
+                    colorIndex = it.colorIndex,
+                    collapsed = it.collapsed,
+                )
+            },
         )
     }
 
@@ -1180,9 +1257,40 @@ class MainActivity : ComponentActivity() {
                             url = it.url,
                             favicon = it.favicon,
                             isPrivate = it.isPrivate,
+                            groupId = it.groupId,
                         )
                     },
+                    groups = groups.map {
+                        com.ferris.browser.ui.aero.AeroGroupItem(
+                            id = it.id,
+                            name = it.name,
+                            colorIndex = it.colorIndex,
+                            collapsed = it.collapsed,
+                        )
+                    },
+                    onNewGroup = {
+                        val g = createGroup()
+                        newTabInGroup(g.id)
+                        showTabSwitcher = true
+                    },
+                    onToggleGroup = { id ->
+                        groups.firstOrNull { it.id == id }?.let { it.collapsed = !it.collapsed }
+                    },
+                    onRenameGroup = { id, name ->
+                        groups.firstOrNull { it.id == id }?.name = name
+                        saveSession()
+                    },
+                    onRecolorGroup = { id, color ->
+                        groups.firstOrNull { it.id == id }?.colorIndex = color
+                        saveSession()
+                    },
+                    onDeleteGroup = { id -> deleteGroup(id) },
+                    onAssignTab = { tabId, groupId -> assignTabToGroup(tabId, groupId) },
                     activeId = activeTabId,
+                    onNewGroupTab = { groupId ->
+                        newTabInGroup(groupId)
+                        showTabSwitcher = true
+                    },
                     onSelect = { switchTab(it); showTabSwitcher = false },
                     onClose = { closeTab(it) },
                     onNewTab = {
@@ -1425,6 +1533,10 @@ class MainActivity : ComponentActivity() {
                             com.ferris.browser.ui.aero.AeroRow(
                                 Icons.Filled.VisibilityOff, "Open link in private tab",
                                 onClick = { pageMenu = null; newTab(link, isPrivate = true) },
+                            )
+                            com.ferris.browser.ui.aero.AeroRow(
+                                Icons.Filled.CreateNewFolder, "Open in new group",
+                                onClick = { pageMenu = null; openInNewGroup(link) },
                             )
                             com.ferris.browser.ui.aero.AeroRow(
                                 Icons.Filled.ContentCopy, "Copy link",
