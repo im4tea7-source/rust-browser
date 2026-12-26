@@ -448,6 +448,17 @@ pub enum Decision {
 
 /// Evaluate the compiled rule set for one request.
 pub fn evaluate(rules: &[Rule], url: &str, resource_type: &str, initiator: &str) -> Decision {
+    evaluate_opt(rules, url, resource_type, initiator).unwrap_or(Decision::Allow)
+}
+
+/// Like [`evaluate`], but `None` means *no rule matched* (so allow-by-default
+/// can be distinguished from an explicit `allow` rule).
+pub fn evaluate_opt(
+    rules: &[Rule],
+    url: &str,
+    resource_type: &str,
+    initiator: &str,
+) -> Option<Decision> {
     let req_host = host_of(url);
     let init_host = host_of(initiator);
     let mut best: Option<&Rule> = None;
@@ -475,8 +486,8 @@ pub fn evaluate(rules: &[Rule], url: &str, resource_type: &str, initiator: &str)
         }
     }
     match best {
-        None => Decision::Allow,
-        Some(r) => match r.action {
+        None => None,
+        Some(r) => Some(match r.action {
             ActionKind::Block => Decision::Block,
             ActionKind::Redirect => match &r.redirect {
                 Some(u) if !u.is_empty() => Decision::Redirect(u.clone()),
@@ -490,14 +501,17 @@ pub fn evaluate(rules: &[Rule], url: &str, resource_type: &str, initiator: &str)
                 }
             }
             _ => Decision::Allow,
-        },
+        }),
     }
 }
 
 // ------------------------------------------------------------------ global state
 
 struct Store {
+    /// Rules declared by extensions (higher precedence).
     rules: Vec<Rule>,
+    /// Rules compiled from the built-in EasyList/EasyPrivacy lists.
+    filters: Vec<Rule>,
     unsupported: usize,
 }
 
@@ -506,15 +520,15 @@ fn store() -> &'static Mutex<Store> {
     S.get_or_init(|| {
         Mutex::new(Store {
             rules: Vec::new(),
+            filters: Vec::new(),
             unsupported: 0,
         })
     })
 }
 
-/// Replace the whole compiled rule set. `json` is a JSON array of rules; each
-/// entry may carry `"_ext": "<extension id>"` for attribution.
-/// Returns the number of active rules.
-pub fn set_rules(json: &str) -> usize {
+/// Compile a JSON rule array (either from an extension or from the filter-list
+/// translator) into rules. Returns the rules plus how many were unusable.
+fn compile(json: &str) -> (Vec<Rule>, usize) {
     let parsed: Value = serde_json::from_str(json).unwrap_or(Value::Array(Vec::new()));
     let list = match &parsed {
         Value::Array(a) => a.clone(),
@@ -539,6 +553,14 @@ pub fn set_rules(json: &str) -> usize {
             None => unsupported += 1,
         }
     }
+    (rules, unsupported)
+}
+
+/// Replace the whole compiled rule set. `json` is a JSON array of rules; each
+/// entry may carry `"_ext": "<extension id>"` for attribution.
+/// Returns the number of active rules.
+pub fn set_rules(json: &str) -> usize {
+    let (rules, unsupported) = compile(json);
     let n = rules.len();
     if let Ok(mut s) = store().lock() {
         s.rules = rules;
@@ -547,20 +569,39 @@ pub fn set_rules(json: &str) -> usize {
     n
 }
 
-/// Decide what to do with one request. Returns `""` (allow), `"block"`, or
-/// `"redirect:<url>"`.
+/// Install the built-in filter-list rules (EasyList / EasyPrivacy compiled).
+/// These run *below* extension rules: an extension `allow` still wins.
+pub fn set_filters(json: &str) -> usize {
+    let (rules, _) = compile(json);
+    let n = rules.len();
+    if let Ok(mut s) = store().lock() {
+        s.filters = rules;
+    }
+    n
+}
+
+/// `""` (allow), `"block"`, or `"redirect:<url>"`.
 pub fn decide(url: &str, resource_type: &str, initiator: &str) -> String {
     let guard = match store().lock() {
         Ok(g) => g,
         Err(_) => return String::new(),
     };
-    if guard.rules.is_empty() {
+    if guard.rules.is_empty() && guard.filters.is_empty() {
         return String::new();
     }
-    match evaluate(&guard.rules, url, resource_type, initiator) {
-        Decision::Allow => String::new(),
-        Decision::Block => "block".to_string(),
-        Decision::Redirect(u) => format!("redirect:{}", u),
+    // 1. extension rules win; an explicit `allow` also overrides the built-in lists
+    if let Some(ext) = evaluate_opt(&guard.rules, url, resource_type, initiator) {
+        return match ext {
+            Decision::Allow => String::new(),
+            Decision::Block => "block".to_string(),
+            Decision::Redirect(u) => format!("redirect:{}", u),
+        };
+    }
+    // 2. built-in EasyList / EasyPrivacy rules
+    match evaluate_opt(&guard.filters, url, resource_type, initiator) {
+        Some(Decision::Block) => "block".to_string(),
+        Some(Decision::Redirect(u)) => format!("redirect:{}", u),
+        _ => String::new(),
     }
 }
 
@@ -731,6 +772,23 @@ mod tests {
         assert_eq!(regex_to_filter("^https://ads\\..*").as_deref(), Some("|https://ads.*"));
         assert_eq!(regex_to_filter("tracker.*\\.gif$").as_deref(), Some("tracker*.gif|"));
         assert_eq!(regex_to_filter("(a|b)"), None);
+    }
+
+    #[test]
+    fn extension_allow_overrides_builtin_filters() {
+        set_filters(
+            r#"[{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"||ads.example^"}}]"#,
+        );
+        set_rules(
+            r#"[{"id":2,"action":{"type":"allow"},"condition":{"urlFilter":"||ads.example/ok^"}}]"#,
+        );
+        assert_eq!(decide("https://ads.example/x", "script", "news.example"), "block");
+        assert_eq!(decide("https://ads.example/ok/y", "script", "news.example"), "");
+        // filter lists alone still block after the extension set is cleared
+        set_rules("[]");
+        assert_eq!(decide("https://ads.example/x", "script", "news.example"), "block");
+        set_filters("[]");
+        assert_eq!(decide("https://ads.example/x", "script", "news.example"), "");
     }
 
     #[test]

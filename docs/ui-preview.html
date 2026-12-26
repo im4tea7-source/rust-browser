@@ -585,6 +585,35 @@
     </div>
   </div>
 
+<h1 style="margin-top:46px">🚫 v2.4.0 — EasyList in Rust</h1>
+<div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">
+<pre style="margin:0; color:#bfe6ff; font:12.5px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">
+easylist.txt  ──▶  easylist::parse_list()  ──▶  DNR rule JSON
+   ||ads.example^$script,image                    { "action": {"type":"block"},
+   @@||cdn.example^$document                        "condition": { "urlFilter": … } }
+   ##.ad-slot            ──▶ cosmetic CSS ──▶ injected <style> per page
+                    │
+                    ▼
+      dnr::set_filters()  ← base layer (extension rules still win)
+                    │
+   shouldInterceptRequest ──▶ dnr::decide() ──▶ block / redirect / allow
+</pre>
+</div>
+<div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+  <div class="tcard" style="background:linear-gradient(180deg,#2A1F14,#150F08); color:#FFF3E4">
+    <div class="tname">Bundled list</div><div class="t3d">124 network · 39 cosmetic</div><div class="tsub" style="color:#E4C9A9">EasyList-derived subset, compiled at startup</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#2A1F14,#150F08); color:#FFF3E4">
+    <div class="tname">Full list</div><div class="t3d">Update filter lists</div><div class="tsub" style="color:#E4C9A9">fetches easylist.to, caches, recompiles</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#2A1F14,#150F08); color:#FFF3E4">
+    <div class="tname">Cosmetic</div><div class="t3d">## element hiding</div><div class="tsub" style="color:#E4C9A9">generic selectors, #@# exceptions honoured</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#2A1F14,#150F08); color:#FFF3E4">
+    <div class="tname">Layering</div><div class="t3d">extensions over lists</div><div class="tsub" style="color:#E4C9A9">an extension allow beats an EasyList block</div>
+  </div>
+</div>
+<p class="sub" style="margin-top:14px">Rust suite <b>45 → 59 tests</b> (13 parser tests + layering), all offline.</p>
 <h1 style="margin-top:46px">🗂️ v2.3.0 — tab groups</h1>
 <div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">
 <pre style="margin:0; color:#bfe6ff; font:12.5px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">

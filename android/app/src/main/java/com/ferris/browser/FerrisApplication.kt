@@ -7,11 +7,13 @@ import com.ferris.browser.data.SettingsRepository
 import com.ferris.browser.engine.ChromeBridge
 import com.ferris.browser.engine.ExtensionEngine
 import com.ferris.browser.engine.ExtensionStorage
+import com.ferris.browser.engine.FilterLists
 import com.ferris.browser.engine.RequestBlocker
 import com.ferris.browser.engine.WebViewPool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 class FerrisApplication : Application() {
@@ -48,6 +50,17 @@ class FerrisApplication : Application() {
             scope = appScope,
         )
         requestBlocker.load()
+        // Built-in EasyList subset: compiled once at startup by the Rust core.
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val started = System.currentTimeMillis()
+            val st = FilterLists.load(this@FerrisApplication, enabled = true)
+            requestBlocker.noteFilterRules(st.networkRules)
+            android.util.Log.i(
+                "RRF",
+                "filters: ${st.networkRules} network / ${st.cosmeticRules} cosmetic " +
+                    "(${st.source}) in ${System.currentTimeMillis() - started}ms",
+            )
+        }
         chromeBridge = ChromeBridge(
             scope = appScope,
             currentUrlProvider = { "" }, // replaced per-activity via setter below

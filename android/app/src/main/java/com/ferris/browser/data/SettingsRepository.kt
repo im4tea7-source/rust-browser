@@ -25,6 +25,7 @@ data class BrowserSettings(
     val extensionInjection: Boolean = true,
     val themeId: String = "aero-glass",
     val restoreTabs: Boolean = true,
+    val easylistEnabled: Boolean = true,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -42,6 +43,7 @@ class SettingsRepository(private val context: Context) {
         val EXT_INJECT = booleanPreferencesKey("extension_injection")
         val THEME = stringPreferencesKey("theme_id")
         val RESTORE_TABS = booleanPreferencesKey("restore_tabs")
+        val EASYLIST = booleanPreferencesKey("easylist_enabled")
     }
 
     val settings: Flow<BrowserSettings> = context.dataStore.data.map { p ->
@@ -59,6 +61,7 @@ class SettingsRepository(private val context: Context) {
             extensionInjection = p[Keys.EXT_INJECT] ?: true,
             themeId = p[Keys.THEME] ?: "aero-glass",
             restoreTabs = p[Keys.RESTORE_TABS] ?: true,
+            easylistEnabled = p[Keys.EASYLIST] ?: true,
         )
     }
 
@@ -75,4 +78,5 @@ class SettingsRepository(private val context: Context) {
     suspend fun setExtensionInjection(v: Boolean) = context.dataStore.edit { it[Keys.EXT_INJECT] = v }
     suspend fun setTheme(v: String) = context.dataStore.edit { it[Keys.THEME] = v }
     suspend fun setRestoreTabs(v: Boolean) = context.dataStore.edit { it[Keys.RESTORE_TABS] = v }
+    suspend fun setEasylist(v: Boolean) = context.dataStore.edit { it[Keys.EASYLIST] = v }
 }

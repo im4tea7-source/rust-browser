@@ -105,6 +105,28 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 🚫 EasyList / EasyPrivacy compiled in Rust (v2.4.0)
+
+Real Adblock-Plus filter lists now drive the blocker. `rust/src/easylist.rs`
+translates list text into the *same* rule objects the extension API produces, so
+there is one matcher (`dnr::evaluate`) and one set of semantics to test.
+
+| | |
+| --- | --- |
+| Filters | `\|\|domain^`, `^` separators, `*` wildcards, `\|` anchors, `@@` exceptions |
+| Options | `script` `image` `stylesheet` `object` `xmlhttprequest` `subdocument` `document` `font` `media` `websocket` `ping` `other` `domain=a\|~b` `important` `popup` `redirect=` `csp=` `removeparam` |
+| Cosmetic | `##.ad-slot` generic element hiding → one stylesheet per page (`#@#` exceptions honoured) |
+| Layers | extension rules first (an extension `allow` overrides the lists), lists second |
+| Bundled | `assets/filters/easylist-mini.txt` — 124 network + 39 cosmetic rules derived from real EasyList patterns |
+| Full list | Settings → **Update filter lists** fetches `easylist.to`, caches it in `filesDir/filters/`, parses and installs |
+| Toggle | Settings → **EasyList ad blocking** (reloads the page when flipped) |
+
+Approximations, stated honestly: `third-party` / `~third-party` are ignored
+(WebView exposes no per-request initiator trust), domain-scoped cosmetic rules
+`example.com##.x` are skipped (they need per-page evaluation), and regex filters
+outside the literal/wildcard subset are counted as unsupported rather than
+mis-matched.
+
 ### 🗂️ Tab groups (v2.3.0)
 
 Named, coloured groups in the tab switcher:

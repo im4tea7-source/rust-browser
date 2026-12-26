@@ -44,6 +44,11 @@ class FerrisNative {
         ): String
         @JvmStatic external fun nativeDnrStats(): String
 
+        // EasyList / EasyPrivacy (Adblock Plus syntax) -> DNR rules
+        @JvmStatic external fun nativeFilterParse(text: String): String
+        @JvmStatic external fun nativeFilterCosmetic(text: String): String
+        @JvmStatic external fun nativeDnrSetFilters(rulesJson: String): Int
+
         // Chrome Web Store: store URL -> extension id, and id -> signed CRX3 URL
         @JvmStatic external fun nativeWebStoreId(input: String): String
         @JvmStatic external fun nativeCrxUrl(id: String, prodversion: String): String

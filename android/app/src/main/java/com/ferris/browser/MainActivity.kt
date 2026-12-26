@@ -124,6 +124,8 @@ class MainActivity : ComponentActivity() {
     private var restoreApplied = false
     private var downloadsState by mutableStateOf<List<com.ferris.browser.engine.DownloadRecord>>(emptyList())
     private var showDownloads by mutableStateOf(false)
+    private var filterStatus by mutableStateOf(com.ferris.browser.engine.FilterLists.status)
+    private var filterBusy by mutableStateOf(false)
     private var activeTabId by mutableStateOf<Long?>(null)
     private val closedStack = mutableListOf<BrowserTab>()
     private var showTabSwitcher by mutableStateOf(false)
@@ -205,6 +207,7 @@ class MainActivity : ComponentActivity() {
                 if (!restoreApplied) {
                     restoreApplied = true
                     restoreSessionIfAny()
+                    applyFilterListSetting(it.easylistEnabled)
                 }
             }
         }
@@ -527,6 +530,30 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Compile (or drop) the built-in EasyList layer and refresh the UI status. */
+    private fun applyFilterListSetting(enabled: Boolean) {
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val st = com.ferris.browser.engine.FilterLists.load(this@MainActivity, enabled)
+            app.requestBlocker.noteFilterRules(st.networkRules)
+            withContext(kotlinx.coroutines.Dispatchers.Main) { filterStatus = st }
+        }
+    }
+
+    private fun updateFilterLists() {
+        if (filterBusy) return
+        filterBusy = true
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val message = com.ferris.browser.engine.FilterLists.update(this@MainActivity)
+            val st = com.ferris.browser.engine.FilterLists.status
+            app.requestBlocker.noteFilterRules(st.networkRules)
+            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                filterStatus = st
+                filterBusy = false
+                android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun refreshDownloads() {
         downloadsState = downloadStore.all()
     }
@@ -843,7 +870,8 @@ class MainActivity : ComponentActivity() {
                 // Cosmetic ad hiding
                 if (settingsState.blockerEnabled && settingsState.cosmeticHiding) {
                     // Rust blocker generates the cosmetic filter list; inject it as a <style>.
-                    val css = com.ferris.browser.rust.FerrisNative.cosmeticCssSafe()
+                    val css = com.ferris.browser.engine.FilterLists.cosmeticCss
+                        .ifBlank { com.ferris.browser.rust.FerrisNative.cosmeticCssSafe() }
                     val esc = org.json.JSONObject.quote(css)
                     view.evaluateJavascript(
                         "var s=document.createElement('style');s.textContent=$esc;(document.head||document.documentElement).appendChild(s);", null
@@ -2135,9 +2163,41 @@ class MainActivity : ComponentActivity() {
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     SettingSwitch("Restore tabs on startup", settingsState.restoreTabs) {
-                                    scope.launch { app.settings.setRestoreTabs(it) }
-                                }
-                                SettingSwitch("Desktop mode", settingsState.desktopUa) { setDesktopMode(it) }
+                                        scope.launch { app.settings.setRestoreTabs(it) }
+                                    }
+                                    SettingSwitch("EasyList ad blocking", settingsState.easylistEnabled) {
+                                        scope.launch { app.settings.setEasylist(it) }
+                                        applyFilterListSetting(it)
+                                        activeWebView()?.reload()
+                                    }
+                                    com.ferris.browser.ui.aero.AeroRow(
+                                        icon = if (filterBusy) Icons.Filled.HourglassEmpty else Icons.Filled.Sync,
+                                        title = if (filterBusy) "Updating filter lists…" else "Update filter lists",
+                                        subtitle = buildString {
+                                            append(filterStatus.networkRules)
+                                            append(" network · ")
+                                            append(filterStatus.cosmeticRules)
+                                            append(" cosmetic · ")
+                                            append(
+                                                if (filterStatus.source == com.ferris.browser.engine.FilterSource.DOWNLOADED) {
+                                                    "downloaded"
+                                                } else {
+                                                    "built-in"
+                                                },
+                                            )
+                                            if (filterStatus.updatedAt > 0) {
+                                                append(" · ")
+                                                append(
+                                                    android.text.format.DateFormat.format(
+                                                        "MMM d",
+                                                        filterStatus.updatedAt,
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                        onClick = { updateFilterLists() },
+                                    )
+                                    SettingSwitch("Desktop mode", settingsState.desktopUa) { setDesktopMode(it) }
                                     Spacer(Modifier.height(14.dp))
                                     Text(
                                         "Rust core: v" + (try { FerrisNative.nativeVersion() } catch (_: Exception) { "dev (no .so)" }),

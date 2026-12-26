@@ -10,6 +10,7 @@
 
 pub mod blocker;
 pub mod dnr;
+pub mod easylist;
 pub mod extension;
 pub mod history;
 pub mod palette;
@@ -117,6 +118,41 @@ pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeShouldBlo
 ) -> jboolean {
     let url = jstr_to_string(&mut env, url);
     bool_to_jboolean(blocker::should_block_request(&url))
+}
+
+/// EasyList/EasyPrivacy text → rule JSON ({"rules":[…],"network":n,…}).
+#[no_mangle]
+pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeFilterParse(
+    mut env: JNIEnv,
+    _class: JObject,
+    text: JString,
+) -> jstring {
+    let text = jstr_to_string(&mut env, text);
+    let out = easylist::parse_list(&text);
+    string_to_jstring(&mut env, &out)
+}
+
+/// EasyList element-hiding lines → one stylesheet.
+#[no_mangle]
+pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeFilterCosmetic(
+    mut env: JNIEnv,
+    _class: JObject,
+    text: JString,
+) -> jstring {
+    let text = jstr_to_string(&mut env, text);
+    let out = easylist::cosmetic_css(&text);
+    string_to_jstring(&mut env, &out)
+}
+
+/// Install the built-in filter-list rules (separate from extension rules).
+#[no_mangle]
+pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeDnrSetFilters(
+    mut env: JNIEnv,
+    _class: JObject,
+    rules_json: JString,
+) -> jint {
+    let json = jstr_to_string(&mut env, rules_json);
+    dnr::set_filters(&json) as jint
 }
 
 /// Replace the compiled `declarativeNetRequest` rule set. Returns rule count.

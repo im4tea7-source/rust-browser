@@ -25,8 +25,20 @@ class RequestBlocker(private val dir: File) {
     private val session = HashMap<String, MutableList<JSONObject>>()
 
     private val blockedCount = AtomicInteger(0)
+
+    /** Rules compiled from the built-in EasyList/EasyPrivacy lists (v2.4.0). */
+    @Volatile
+    private var filterCount = 0
     private var ruleCount = 0
     private var unsupported = 0
+
+    /** Register how many filter-list rules the native side now holds. */
+    fun noteFilterRules(count: Int) {
+        filterCount = if (count > 0) count else 0
+    }
+
+    /** Active filter-list rule count, for the UI. */
+    val filterRules: Int get() = filterCount
 
     /** Number of requests blocked since launch (shown in the Extensions sheet). */
     val blocked: Int get() = blockedCount.get()
@@ -185,7 +197,7 @@ class RequestBlocker(private val dir: File) {
 
     /** `""` allow · `"block"` · `"redirect:<url>"` */
     fun decide(url: String, resourceType: String, initiator: String): String {
-        if (ruleCount == 0) return ""
+        if (ruleCount == 0 && filterCount == 0) return ""
         return try {
             FerrisNative.nativeDnrDecide(url, resourceType, initiator)
         } catch (_: UnsatisfiedLinkError) {
