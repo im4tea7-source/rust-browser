@@ -93,7 +93,7 @@ internal fun MainActivity.attachClients(wv: WebView, tab: BrowserTab) {
         if (link == null && image == null) {
             false
         } else {
-            pageMenu = PageContextMenu(tab.url, link, image, null, tab.id)
+            pageMenu = MainActivity.PageContextMenu(tab.url, link, image, null, tab.id)
             true
         }
     }

@@ -1,6 +1,7 @@
 package com.ferris.browser.ui.screens
 
 import com.ferris.browser.MainActivity
+import com.ferris.browser.web.*
 import com.ferris.browser.*
 import com.ferris.browser.ui.panels.*
 import android.annotation.SuppressLint
