@@ -50,8 +50,7 @@ fun rememberTilt(enabled: Boolean = true): AeroInteraction {
     DisposableEffect(enabled) {
         if (!enabled) {
             // reduce-motion: flat, no sensors registered at all
-            interaction.tiltX = 0f
-            interaction.tiltY = 0f
+            interaction.tilt = Offset.Zero
             return@DisposableEffect onDispose { }
         }
         val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
