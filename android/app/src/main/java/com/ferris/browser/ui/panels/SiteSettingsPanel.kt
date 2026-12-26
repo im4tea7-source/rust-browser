@@ -1,7 +1,6 @@
 package com.ferris.browser.ui.panels
 
 import com.ferris.browser.MainActivity
-import com.ferris.browser.PageContextMenu
 import com.ferris.browser.BrowserTab
 import com.ferris.browser.TabGroup
 import android.annotation.SuppressLint
