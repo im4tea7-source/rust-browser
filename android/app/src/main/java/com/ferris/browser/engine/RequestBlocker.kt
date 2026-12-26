@@ -115,7 +115,8 @@ class RequestBlocker(private val dir: File) {
         for (i in 0 until resources.length()) {
             val res = resources.optJSONObject(i) ?: continue
             if (!res.optBoolean("enabled", true)) continue
-            val path = res.optString("path").ifBlank { continue }
+            val path = res.optString("path")
+            if (path.isBlank()) continue
             val file = File(installDir, path)
             if (!file.isFile) continue
             val arr = runCatching { JSONArray(file.readText()) }.getOrNull() ?: continue

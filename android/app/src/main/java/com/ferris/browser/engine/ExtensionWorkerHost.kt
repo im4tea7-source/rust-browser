@@ -150,6 +150,13 @@ class ExtensionWorkerHost(
         onLog?.invoke(ext.id, "service worker started")
     }
 
+    /** Drop every trace of an extension: worker, webRequest subscription, DNR rules. */
+    fun forgetExtension(extId: String) {
+        synchronized(requestObservers) { requestObservers.remove(extId) }
+        blocker?.forget(extId)
+        handler.post { stopWorker(extId) }
+    }
+
     private fun stopWorker(extId: String) {
         workers.remove(extId)?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
