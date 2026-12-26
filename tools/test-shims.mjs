@@ -115,6 +115,7 @@ function makePageContext(extId) {
       if (method === 'storage.local.get') return '{"pages":7}';
       if (method === 'runtime.getManifest') return JSON.stringify(manifest);
       if (method === 'tabs.query') return '[{"id":1,"url":"https://example.com","active":true}]';
+      if (method === 'port.open') return 'p-test-1';
       return '{}';
     },
   };
@@ -387,6 +388,100 @@ ok('webRequest.onCompleted fires for the same request', () => {
   w4.chrome.webRequest.onCompleted.addListener(() => { done += 1; });
   w4.__rrfWorkerRequest('onCompleted', JSON.stringify({ tabId: 1, url: 'https://a.dev' }));
   assert.equal(done, 1);
+});
+
+console.log('runtime.connect ports');
+const w5 = makeWorkerContext();
+ok('page connect fires onConnect with the port name', () => {
+  let got = null;
+  w5.chrome.runtime.onConnect.addListener((port) => { got = port; });
+  w5.__rrfWorkerPortConnect('p-1', JSON.stringify('ping'), JSON.stringify({ id: 'ext-test', url: 'https://a.dev' }));
+  assert.ok(got, 'onConnect fired');
+  assert.equal(got.name, 'ping');
+  assert.equal(got.sender.url, 'https://a.dev');
+});
+ok('port.postMessage posts on the shared port id', () => {
+  posts.length = 0;
+  let port = null;
+  w5.chrome.runtime.onConnect.addListener((p) => { port = p; });
+  w5.__rrfWorkerPortConnect('p-2', JSON.stringify('chat'), '{}');
+  port.postMessage({ hello: 'page' });
+  const post = posts.find((x) => x.kind === 'port.post');
+  assert.ok(post, 'port.post posted');
+  assert.equal(post.portId, 'p-2');
+  assert.deepEqual(post.data, { hello: 'page' });
+});
+ok('incoming port message reaches onMessage', () => {
+  let msg = null;
+  let port = null;
+  w5.chrome.runtime.onConnect.addListener((p) => { port = p; p.onMessage.addListener((m) => { msg = m; }); });
+  w5.__rrfWorkerPortConnect('p-3', JSON.stringify('chat'), '{}');
+  w5.__rrfWorkerPortMessage('p-3', JSON.stringify({ pong: true }));
+  assert.deepEqual(msg, { pong: true });
+  assert.equal(port.name, 'chat');
+});
+ok('disconnect posts and fires onDisconnect on the far side', () => {
+  posts.length = 0;
+  let port = null;
+  let closed = false;
+  w5.chrome.runtime.onConnect.addListener((p) => { port = p; p.onDisconnect.addListener(() => { closed = true; }); });
+  w5.__rrfWorkerPortConnect('p-4', JSON.stringify('chat'), '{}');
+  w5.__rrfWorkerPortDisconnect('p-4');
+  assert.equal(closed, true, 'onDisconnect fired');
+  // and a page-side close posts the disconnect op
+  w5.__rrfWorkerPortConnect('p-5', JSON.stringify('chat'), '{}');
+  let p5 = null;
+  w5.__rrfWorkerPortConnect; // noop
+  p5 = { disconnect: null };
+  posts.length = 0;
+  w5.chrome.runtime.connect({ name: 'out' }).disconnect();
+  assert.ok(posts.some((x) => x.kind === 'port.disconnect'), 'disconnect posted');
+});
+ok('worker-initiated connect returns a port synchronously', () => {
+  posts.length = 0;
+  const port = w5.chrome.runtime.connect({ name: 'out' });
+  assert.equal(port.name, 'out');
+  const post = posts.find((x) => x.kind === 'port.openWorker');
+  assert.ok(post, 'openWorker posted');
+  assert.equal(post.name, 'out');
+  port.postMessage({ hi: 1 });
+  assert.ok(posts.some((x) => x.kind === 'port.post'));
+});
+
+const page2 = makePageContext('ext-test');
+ok('content-script connect opens a port through the bridge', () => {
+  page2.__calls.length = 0;
+  const port = page2.chrome.runtime.connect({ name: 'ping' });
+  const open = page2.__calls.find((c) => c.method === 'port.open');
+  assert.ok(open, 'port.open bridged');
+  assert.equal(open.payload.name, 'ping');
+  assert.equal(port.name, 'ping');
+});
+ok('page port.postMessage bridges to port.post', () => {
+  page2.__calls.length = 0;
+  const port = page2.chrome.runtime.connect({ name: 'ping' });
+  port.postMessage({ hello: 'bg' });
+  const post = page2.__calls.find((c) => c.method === 'port.post');
+  assert.ok(post, 'port.post bridged');
+  assert.deepEqual(post.payload.data, { hello: 'bg' });
+});
+ok('page receives worker port messages and disconnects', () => {
+  let got = null;
+  let closed = false;
+  const port = page2.chrome.runtime.connect({ name: 'ping' });
+  port.onMessage.addListener((m) => { got = m; });
+  port.onDisconnect.addListener(() => { closed = true; });
+  page2.__rrfPortMessage('p-test-1', JSON.stringify({ pong: 1 }));
+  assert.deepEqual(got, { pong: 1 });
+  page2.__rrfPortDisconnect('p-test-1');
+  assert.equal(closed, true);
+});
+ok('worker-initiated connect surfaces page onConnect', () => {
+  let got = null;
+  page2.chrome.runtime.onConnect.addListener((p) => { got = p; });
+  page2.__rrfPortConnect('p-w1', JSON.stringify('from-worker'), JSON.stringify({ id: 'ext-test' }));
+  assert.ok(got, 'page onConnect fired');
+  assert.equal(got.name, 'from-worker');
 });
 
 console.log(`\n${pass} shim tests passed`);

@@ -105,6 +105,26 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 🔌 Ports · document_start scripts · extension manager (v2.1.0)
+
+| Piece | Notes |
+| --- | --- |
+| `chrome.runtime.connect` | content script / popup → worker, duplex, long-lived; id issued synchronously by Kotlin |
+| `chrome.runtime.onConnect` | worker side gets a port with `name`, `sender.url`, `onMessage`, `onDisconnect` |
+| `port.postMessage` / `disconnect` | routed both ways; ports are dropped when their worker dies |
+| Worker-initiated `connect` | returns a port synchronously, fans out to the extension's page contexts |
+| `run_at: document_start` | content scripts + CSS now run **before HTML parses**, via `WebViewCompat.addDocumentStartJavaScript` |
+| `run_at: document_end` / `document_idle` | gated on DOMContentLoaded / load inside the same bundle |
+| match patterns | manifest `matches` are translated to regex once and tested per document |
+| Manager | permission chips, ⚠ full-access warning, per-extension DNR rule count, restart-worker and remove buttons |
+
+The bundle is rebuilt and re-registered whenever the enabled-extension set
+changes; WebViews older than Chromium's `DOCUMENT_START_SCRIPT` feature fall back
+to the previous inject-on-finish path.
+
+`extensions/sample-port-ping/` demonstrates both: a `document_start` content
+script that opens a port and prints the round-trip time in a floating chip.
+
 ### 🛡️ declarativeNetRequest — real blocking, matched in Rust (v2.0.0)
 
 Extension rules are now compiled by the Rust core (`rust/src/dnr.rs`) and

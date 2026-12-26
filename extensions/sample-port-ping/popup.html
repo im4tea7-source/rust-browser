@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin:0; width:236px; padding:15px; font:13px/1.5 system-ui,sans-serif; color:#08222e;
+         background:radial-gradient(120% 120% at 50% 0%, #eefaff 0%, #bfe6f8 62%, #93d0ec 100%); }
+  h1 { font-size:14px; margin:0 0 2px; }
+  .sub { font-size:11px; color:#3f7590; margin-bottom:12px; }
+  .num { font-size:30px; font-weight:800; color:#0b83b8; line-height:1; }
+  .cap { font-size:10.5px; letter-spacing:.12em; text-transform:uppercase; color:#4f8098; margin-top:4px; }
+  code { font-size:11px; color:#2b5b70; display:block; margin-top:10px; }
+</style>
+</head>
+<body>
+  <h1>Port Ping</h1>
+  <div class="sub">content_scripts · run_at: document_start</div>
+  <div class="num" id="n">–</div>
+  <div class="cap">pings handled</div>
+  <code>one port per page, kept open</code>
+<script>
+  chrome.runtime.sendMessage({ type: 'stats' }).then(function (s) {
+    document.getElementById('n').textContent = s.pings;
+  });
+</script>
+</body>
+</html>

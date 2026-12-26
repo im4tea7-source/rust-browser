@@ -99,6 +99,36 @@ class ChromeBridge(
                 "{}"
             }
 
+            // chrome.runtime.connect from a content script: hand back the port id
+            "port.open" -> {
+                val callerWv = caller
+                if (callerWv == null) "" else {
+                    val sender = JSONObject().apply {
+                        put("id", extId)
+                        put("url", payload.optString("url"))
+                    }
+                    workerHost?.openPort(
+                        extId,
+                        callerWv,
+                        payload.optString("name"),
+                        sender.toString(),
+                    ) ?: ""
+                }
+            }
+
+            "port.post" -> {
+                workerHost?.postFromPage(
+                    payload.optString("portId"),
+                    payload.opt("data")?.toString() ?: "null",
+                )
+                "{}"
+            }
+
+            "port.disconnect" -> {
+                workerHost?.closePortFromPage(payload.optString("portId"))
+                "{}"
+            }
+
             // page answered a worker-initiated tabs.sendMessage
             "tabs.reply" -> {
                 workerHost?.onTabReply(payload.optString("reqId"), payload.optString("data", "null"))

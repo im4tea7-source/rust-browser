@@ -15,11 +15,57 @@ class WebViewPool(private val context: Context) {
     private val pool = mutableListOf<WebView>()
     private val inUse = mutableMapOf<Long, WebView>() // tabId -> WebView
 
+    /** Document-start content-script bundle registered on every WebView (v2.1.0). */
+    private var contentScripts: String = ""
+    private val scriptIds = mutableMapOf<WebView, String>()
+
+    /** True when content scripts run at document_start through WebViewCompat. */
+    val contentScriptsActive: Boolean
+        get() = contentScripts.isNotEmpty() && runCatching {
+            androidx.webkit.WebViewFeature.isFeatureSupported(
+                androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT,
+            )
+        }.getOrDefault(false)
+
+    /**
+     * Register (or replace) the content-script bundle. Called whenever the set of
+     * enabled extensions changes; the AndroidX API only applies to *future*
+     * navigations, so already-loaded pages keep what they were started with.
+     */
+    @Synchronized
+    fun setContentScriptBundle(js: String) {
+        contentScripts = js
+        val all = (pool + inUse.values).distinct()
+        all.forEach { applyBundle(it) }
+    }
+
+    @Synchronized
+    private fun applyBundle(wv: WebView) {
+        if (!runCatching {
+                androidx.webkit.WebViewFeature.isFeatureSupported(
+                    androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT,
+                )
+            }.getOrDefault(false)
+        ) return
+        scriptIds.remove(wv)?.let { id ->
+            runCatching { androidx.webkit.WebViewCompat.removeDocumentStartJavaScript(wv, id) }
+        }
+        if (contentScripts.isEmpty()) return
+        runCatching {
+            scriptIds[wv] = androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                wv,
+                contentScripts,
+                setOf("*"),
+            )
+        }
+    }
+
     @Synchronized
     fun obtain(tabId: Long, prefs: BrowserSettings, bridge: ChromeBridge): WebView {
         inUse[tabId]?.let { return it }
         val wv = pool.removeLastOrNull() ?: createWebView(prefs, bridge)
         applySettings(wv, prefs)
+        applyBundle(wv)
         inUse[tabId] = wv
         return wv
     }

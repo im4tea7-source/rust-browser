@@ -13,8 +13,8 @@ android {
         applicationId = "com.ferris.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "2.0.0"
+        versionCode = 12
+        versionName = "2.1.0"
     }
 
     // Release signing: keystore is committed so CI can produce installable,

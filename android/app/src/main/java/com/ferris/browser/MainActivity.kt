@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
                 extensionsState = it
                 app.extensionEngine.cacheExtensions(it)
                 workerHost?.sync(it)
+                refreshContentScripts(it)
             }
         }
         lifecycleScope.launch {
@@ -223,7 +224,11 @@ class MainActivity : ComponentActivity() {
         app.chromeBridge.workerHost = host
         app.extensionEngine.cacheExtensions(extensionsState)
         host.blocker = app.requestBlocker
+        host.pageViewsProvider = {
+            tabs.mapNotNull { t -> app.webViewPool.webViewFor(t.id) }
+        }
         app.requestBlocker.recompile()
+        refreshContentScripts(extensionsState)
         app.chromeBridge.tabsProvider = { host.tabsJson() }
         app.chromeBridge.manifestProvider = { id ->
             extensionsState.firstOrNull { it.id == id }?.manifestJson ?: "{}"
@@ -384,6 +389,12 @@ class MainActivity : ComponentActivity() {
         } else {
             WebResourceResponse("text/plain", "utf-8", 204, "No Content", headers, java.io.ByteArrayInputStream(ByteArray(0)))
         }
+    }
+
+    /** Rebuild and re-register the document-start content-script bundle. */
+    private fun refreshContentScripts(list: List<com.ferris.browser.data.ExtensionEntity>) {
+        val bundle = app.extensionEngine.contentScriptBundle(list)
+        app.webViewPool.setContentScriptBundle(bundle)
     }
 
     private fun copyToClipboard(text: String) {
@@ -658,8 +669,9 @@ class MainActivity : ComponentActivity() {
                         historyState = app.db.historyDao().recent(100)
                     }
                 }
-                // Extension injection (Rust decides, engine injects)
-                if (settingsState.extensionInjection) {
+                // Content scripts: with DOCUMENT_START_SCRIPT support the bundle already
+                // ran before HTML parsed, so only the legacy path injects here.
+                if (settingsState.extensionInjection && !app.webViewPool.contentScriptsActive) {
                     app.extensionEngine.injectForUrl(view, url, extensionsState)
                 }
                 // chrome.tabs.onUpdated + chrome.webNavigation for workers
@@ -825,6 +837,7 @@ class MainActivity : ComponentActivity() {
                         extensionsState = app.db.extensionDao().all()
                         app.extensionEngine.cacheExtensions(extensionsState)
                         workerHost?.sync(extensionsState)
+                        refreshContentScripts(extensionsState)
                         android.widget.Toast.makeText(context, "Installed ${entity.name}", android.widget.Toast.LENGTH_LONG).show()
                     } catch (e: Exception) {
                         android.widget.Toast.makeText(context, "Import failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
@@ -1394,46 +1407,126 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.heightIn(max = 380.dp)) {
                             androidx.compose.foundation.lazy.LazyColumn {
                                 items(extensionsState, key = { it.id }) { ext ->
-                                    com.ferris.browser.ui.aero.AeroRow(
-                                        icon = Icons.Filled.Extension,
-                                        title = ext.name,
-                                        subtitle = buildString {
-                                            append("v${ext.version} · ")
-                                            append(if (ext.enabled) "enabled" else "disabled")
-                                            if (ext.serviceWorkerPath.isNotBlank()) {
-                                                append(" · sw")
-                                                extBadges[ext.id]?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                                    val perms = remember(ext.id) {
+                                        runCatching {
+                                            val m = org.json.JSONObject(ext.manifestJson)
+                                            val out = mutableListOf<String>()
+                                            m.optJSONArray("permissions")?.let { a ->
+                                                for (i in 0 until a.length()) out.add(a.optString(i))
                                             }
-                                        },
-                                        onClick = {
-                                            if (ext.popupPath.isNotEmpty()) popupExtension = ext
-                                        },
-                                        trailing = {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Switch(
-                                                    checked = ext.enabled,
-                                                    onCheckedChange = { enabled ->
+                                            m.optJSONArray("host_permissions")?.let { a ->
+                                                for (i in 0 until a.length()) out.add(a.optString(i))
+                                            }
+                                            out
+                                        }.getOrDefault(emptyList())
+                                    }
+                                    val hostAccess = perms.any { it == "<all_urls>" || it.startsWith("*://") }
+                                    val risky = perms.any {
+                                        it == "<all_urls>" || it == "webRequest" ||
+                                            it == "declarativeNetRequestWithHostAccess" || it == "debugger"
+                                    }
+                                    val rules = app.requestBlocker.dynamicRules(ext.id).size +
+                                        app.requestBlocker.sessionRules(ext.id).size
+                                    val siteCount = perms.count {
+                                        it.startsWith("http") || it.startsWith("*")
+                                    }
+                                    val siteLabel = if (hostAccess) "all sites" else "$siteCount sites"
+                                    Column {
+                                        com.ferris.browser.ui.aero.AeroRow(
+                                            icon = Icons.Filled.Extension,
+                                            title = ext.name,
+                                            subtitle = buildString {
+                                                append("v${ext.version} · ")
+                                                append(if (ext.enabled) "enabled" else "disabled")
+                                                if (ext.serviceWorkerPath.isNotBlank()) {
+                                                    append(" · sw")
+                                                    extBadges[ext.id]?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                                                }
+                                                if (rules > 0) append(" · $rules rules")
+                                            },
+                                            onClick = {
+                                                if (ext.popupPath.isNotEmpty()) popupExtension = ext
+                                            },
+                                            trailing = {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Switch(
+                                                        checked = ext.enabled,
+                                                        onCheckedChange = { enabled ->
+                                                            scope.launch {
+                                                                app.db.extensionDao().setEnabled(ext.id, enabled)
+                                                                extensionsState = app.db.extensionDao().all()
+                                                                workerHost?.sync(extensionsState)
+                                                                refreshContentScripts(extensionsState)
+                                                            }
+                                                        },
+                                                    )
+                                                    IconButton(onClick = {
+                                                        // stop + start the service worker for this extension
+                                                        workerHost?.sync(extensionsState.filter { it.id != ext.id })
+                                                        workerHost?.sync(extensionsState)
+                                                        app.requestBlocker.recompile()
+                                                        android.widget.Toast.makeText(
+                                                            context,
+                                                            "Restarted ${ext.name}",
+                                                            android.widget.Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                    }) { Icon(Icons.Filled.Refresh, "Reload worker", tint = p.textSecondary) }
+                                                    IconButton(onClick = {
                                                         scope.launch {
-                                                            app.db.extensionDao().setEnabled(ext.id, enabled)
+                                                            app.db.extensionDao().delete(ext.id)
+                                                            try { File(ext.installDir).deleteRecursively() } catch (_: Exception) {}
+                                                            app.extensionStorage.drop(ext.id)
+                                                            app.requestBlocker.forget(ext.id)
+                                                            workerHost?.forgetExtension(ext.id)
                                                             extensionsState = app.db.extensionDao().all()
                                                             workerHost?.sync(extensionsState)
+                                                            refreshContentScripts(extensionsState)
                                                         }
-                                                    },
+                                                    }) { Icon(Icons.Filled.Delete, "Remove", tint = p.textSecondary) }
+                                                }
+                                            },
+                                        )
+                                        // Permission chips: what this extension may touch.
+                                        if (perms.isNotEmpty()) {
+                                            Row(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 44.dp, end = 8.dp, bottom = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                if (risky) {
+                                                    com.ferris.browser.ui.aero.AeroPill(
+                                                        "⚠ full access",
+                                                        icon = Icons.Filled.Warning,
+                                                        filled = true,
+                                                        onClick = {},
+                                                    )
+                                                }
+                                                com.ferris.browser.ui.aero.AeroPill(
+                                                    siteLabel,
+                                                    icon = Icons.Filled.Public,
+                                                    filled = false,
+                                                    onClick = {},
                                                 )
-                                                IconButton(onClick = {
-                                                    scope.launch {
-                                                        app.db.extensionDao().delete(ext.id)
-                                                        try { File(ext.installDir).deleteRecursively() } catch (_: Exception) {}
-                                                        app.extensionStorage.drop(ext.id)
-                                                        app.requestBlocker.forget(ext.id)
-                                                        workerHost?.forgetExtension(ext.id)
-                                                        extensionsState = app.db.extensionDao().all()
-                                                        workerHost?.sync(extensionsState)
+                                                perms.filter { !it.contains("://") && it != "<all_urls>" }
+                                                    .take(3)
+                                                    .forEach { perm ->
+                                                        com.ferris.browser.ui.aero.AeroPill(
+                                                            perm,
+                                                            icon = Icons.Filled.Key,
+                                                            filled = false,
+                                                            onClick = {},
+                                                        )
                                                     }
-                                                }) { Icon(Icons.Filled.Delete, "Remove", tint = p.textSecondary) }
                                             }
-                                        },
-                                    )
+                                            Text(
+                                                text = ext.id,
+                                                color = p.textSecondary.copy(alpha = 0.7f),
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.padding(start = 44.dp, bottom = 8.dp),
+                                            )
+                                        }
+                                    }
                                 }
                                 if (extensionsState.isNotEmpty() && extLogs.isNotEmpty()) {
                                     item {

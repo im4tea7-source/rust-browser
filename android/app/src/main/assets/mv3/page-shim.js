@@ -83,6 +83,51 @@
   var messageEvent = new Event();
   var connectEvent = new Event();
 
+  // ---------------------------------------------------------------- ports
+  // chrome.runtime.connect from a content script/popup: the port id comes back
+  // synchronously from Kotlin, messages stream both ways until disconnect.
+  var pagePorts = {};
+
+  function makePagePort(portId, name, sender) {
+    var port = {
+      name: name || '',
+      sender: sender || {},
+      onMessage: new Event(),
+      onDisconnect: new Event(),
+    };
+    port.postMessage = function (message) {
+      bridge('port.post', { portId: portId, data: message === undefined ? null : message });
+    };
+    port.disconnect = function () {
+      delete pagePorts[portId];
+      bridge('port.disconnect', { portId: portId });
+    };
+    if (portId) pagePorts[portId] = port;
+    return port;
+  }
+
+  window.__rrfPortMessage = function (portId, json) {
+    var port = pagePorts[portId];
+    if (!port) return;
+    port.onMessage.dispatch(parse(json, null), port);
+  };
+
+  window.__rrfPortDisconnect = function (portId) {
+    var port = pagePorts[portId];
+    if (!port) return;
+    delete pagePorts[portId];
+    port.onDisconnect.dispatch(port);
+  };
+
+  /** Worker-initiated connect: Kotlin opens the channel, we surface onConnect. */
+  window.__rrfPortConnect = function (portId, nameJson, senderJson) {
+    var port = makePagePort(portId, parse(nameJson, ''), parse(senderJson, {}));
+    connectEvent.dispatch(port);
+    return true;
+  };
+
+
+
   // ---------------------------------------------------------------- runtime
   var runtime = {
     lastError: undefined,
@@ -102,11 +147,11 @@
     onConnect: connectEvent,
     onInstalled: new Event(),
     onStartup: new Event(),
-    connect: function (info) {
-      var port = { name: (info && info.name) || '', onMessage: new Event(), onDisconnect: new Event() };
-      port.postMessage = function () {};
-      port.disconnect = function () {};
-      return port;
+    connect: function (extensionIdOrInfo, maybeInfo) {
+      var info = (typeof extensionIdOrInfo === 'object' ? extensionIdOrInfo : maybeInfo) || {};
+      var name = info.name || '';
+      var portId = bridge('port.open', { name: name, url: location.href });
+      return makePagePort(portId, name, {});
     },
     sendNativeMessage: function () {},
     reload: function () {},

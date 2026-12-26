@@ -69,6 +69,18 @@ class ExtensionWorkerHost(
     private val pending = HashMap<String, (String?) -> Unit>()
     private val alarms = HashMap<String, Runnable>()
     private val contextMenus = LinkedHashMap<String, ContextMenuItem>()
+
+    /** Live `chrome.runtime.connect` channels: page context <-> extension worker. */
+    private class Port(
+        val id: String,
+        val extId: String,
+        val name: String,
+        val worker: WebView,
+        var page: WebView?,
+    )
+
+    private val ports = LinkedHashMap<String, Port>()
+    private var portSeq = 0
     private var seq = 0
 
     /** Supplied by the activity. */
@@ -84,6 +96,9 @@ class ExtensionWorkerHost(
     var tabDuplicator: ((Long) -> Unit)? = null
     var tabActivator: ((Long) -> Unit)? = null
     var blocker: RequestBlocker? = null
+
+    /** Supplies the page-context WebViews (content scripts, popups) for port fan-out. */
+    var pageViewsProvider: () -> List<WebView> = { emptyList() }
 
     /** Extensions that registered a `chrome.webRequest` listener (observational). */
     private val requestObservers = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -157,7 +172,24 @@ class ExtensionWorkerHost(
         handler.post { stopWorker(extId) }
     }
 
+    private fun dropPortsOf(extId: String) {
+        val dead = synchronized(ports) {
+            ports.values.filter { it.extId == extId }.map { it.id }
+        }
+        dead.forEach { id ->
+            val port = synchronized(ports) { ports.remove(id) }
+            port?.page?.post {
+                port.page?.evaluateJavascript(
+                    "window.__rrfPortDisconnect && window.__rrfPortDisconnect(" +
+                        "${JSONObject.quote(id)});",
+                    null,
+                )
+            }
+        }
+    }
+
     private fun stopWorker(extId: String) {
+        dropPortsOf(extId)
         workers.remove(extId)?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.loadUrl("about:blank")
@@ -368,6 +400,53 @@ class ExtensionWorkerHost(
                     wv.evaluateJavascript(resolveJs(p.optString("id"), arr.toString()), null)
                 }
 
+                "port.post" -> {
+                    val portId = p.optString("portId")
+                    val data = p.optString("data", "null")
+                    val port = ports[portId]
+                    val pageView = port?.page
+                    if (pageView != null) {
+                        pageView.post {
+                            pageView.evaluateJavascript(
+                                "window.__rrfPortMessage && window.__rrfPortMessage(" +
+                                    "${JSONObject.quote(portId)}, ${JSONObject.quote(data)});",
+                                null,
+                            )
+                        }
+                    } else {
+                        // worker-initiated port: fan out to this extension's page contexts
+                        pageViewsOf(extId).forEach { view ->
+                            view.post {
+                                view.evaluateJavascript(
+                                    "window.__rrfPortMessage && window.__rrfPortMessage(" +
+                                        "${JSONObject.quote(portId)}, ${JSONObject.quote(data)});",
+                                    null,
+                                )
+                            }
+                        }
+                    }
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
+                "port.openWorker" -> {
+                    val portId = p.optString("portId").ifBlank { "w" + (++portSeq) }
+                    ports[portId] = Port(portId, extId, p.optString("name"), wv, null)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), JSONObject.quote(portId)), null)
+                }
+
+                "port.disconnect" -> {
+                    val portId = p.optString("portId")
+                    val port = ports.remove(portId)
+                    port?.page?.post {
+                        port.page?.evaluateJavascript(
+                            "window.__rrfPortDisconnect && window.__rrfPortDisconnect(" +
+                                "${JSONObject.quote(portId)});",
+                            null,
+                        )
+                    }
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
                 "webRequest.subscribe" -> {
                     requestObservers.add(extId)
                     wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
@@ -450,6 +529,54 @@ class ExtensionWorkerHost(
             }
         }
     }
+
+    // ------------------------------------------------------------------ ports
+    /** Page content script called `chrome.runtime.connect`: open the channel. */
+    fun openPort(extId: String, pageWv: WebView, name: String, senderJson: String): String {
+        val portId = "p" + (++portSeq) + "-" + System.currentTimeMillis().toString(36)
+        val workerWv = workers[extId]
+        if (workerWv == null) return ""
+        synchronized(ports) { ports[portId] = Port(portId, extId, name, workerWv, pageWv) }
+        handler.post {
+            workerWv.evaluateJavascript(
+                "window.__rrfWorkerPortConnect && window.__rrfWorkerPortConnect(" +
+                    "${JSONObject.quote(portId)}, ${JSONObject.quote(name)}, " +
+                    "${JSONObject.quote(senderJson)});",
+                null,
+            )
+        }
+        return portId
+    }
+
+    /** Page side `port.postMessage`. */
+    fun postFromPage(portId: String, data: String) {
+        val port = synchronized(ports) { ports[portId] } ?: return
+        handler.post {
+            port.worker.evaluateJavascript(
+                "window.__rrfWorkerPortMessage && window.__rrfWorkerPortMessage(" +
+                    "${JSONObject.quote(portId)}, ${JSONObject.quote(data)});",
+                null,
+            )
+        }
+    }
+
+    /** Page side `port.disconnect`. */
+    fun closePortFromPage(portId: String) {
+        val port = synchronized(ports) { ports.remove(portId) } ?: return
+        handler.post {
+            port.worker.evaluateJavascript(
+                "window.__rrfWorkerPortDisconnect && window.__rrfWorkerPortDisconnect(" +
+                    "${JSONObject.quote(portId)});",
+                null,
+            )
+        }
+    }
+
+    fun openPortCount(): Int = synchronized(ports) { ports.size }
+
+    /** Every WebView that hosts page contexts of this extension (content scripts / popup). */
+    private fun pageViewsOf(extId: String): List<WebView> =
+        try { pageViewsProvider() } catch (_: Exception) { emptyList() }
 
     // ----------------------------------------------------- context menus / nav
     /** Items an extension registered for this hit-test context (page/link/image/selection). */

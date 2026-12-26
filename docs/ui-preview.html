@@ -585,6 +585,38 @@
     </div>
   </div>
 
+<h1 style="margin-top:46px">🔌 v2.1.0 — ports, document_start, manager</h1>
+<div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">
+<pre style="margin:0; color:#bfe6ff; font:12.5px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">
+document_start bundle ──▶ page gets chrome.* before HTML
+        │
+        ├─ content.js:  port = chrome.runtime.connect({name:'ping'})
+        │                        │ port.open (portId)
+        │                        ▼
+        │              ExtensionWorkerHost.ports ──▶ __rrfWorkerPortConnect
+        │                        ▲                        │
+        │   port.postMessage ────┘                  onConnect(port)
+        │                        │                        │
+        │   onMessage  ◀── __rrfPortMessage ◀── port.postMessage
+        ▼
+   run_at gating: document_start now · document_end on DOMContentLoaded · idle on load
+</pre>
+</div>
+<div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+  <div class="tcard" style="background:linear-gradient(180deg,#221B3A,#0D0A1A); color:#F0EAFF">
+    <div class="tname">Ports</div><div class="t3d">connect · onConnect · postMessage</div><div class="tsub" style="color:#C9BEF0">duplex, both directions, auto-closed with the worker</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#221B3A,#0D0A1A); color:#F0EAFF">
+    <div class="tname">document_start</div><div class="t3d">before HTML parses</div><div class="tsub" style="color:#C9BEF0">match patterns pre-compiled to regex</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#221B3A,#0D0A1A); color:#F0EAFF">
+    <div class="tname">Manager</div><div class="t3d">permissions · rules · restart</div><div class="tsub" style="color:#C9BEF0">⚠ full-access badge, per-ext rule count</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#221B3A,#0D0A1A); color:#F0EAFF">
+    <div class="tname">Port Ping</div><div class="t3d">sample extension</div><div class="tsub" style="color:#C9BEF0">doc-start script + live RTT chip</div>
+  </div>
+</div>
+<p class="sub" style="margin-top:14px">Shim suite <b>31 → 40 assertions</b> covering both port directions; Rust stays at 45.</p>
 <h1 style="margin-top:46px">🛡️ v2.0.0 — declarativeNetRequest (blocking works now)</h1>
 <p class="sub">Rules declared by an extension → compiled once in Rust → one decision per request in <code>shouldInterceptRequest</code>.</p>
 <div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">

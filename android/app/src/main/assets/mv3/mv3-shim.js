@@ -240,6 +240,59 @@
     captureVisibleTab: function () {},
   };
 
+  // ------------------------------------------------------------------- ports
+  // chrome.runtime.connect / onConnect — long-lived duplex channels.
+  var portSeq = 0;
+  var portMap = {};
+  var runtimeOnConnect = new Event();
+
+  function makeWorkerPort(id, name, sender) {
+    var port = {
+      name: name || '',
+      sender: sender || {},
+      onMessage: new Event(),
+      onDisconnect: new Event(),
+    };
+    port.postMessage = function (message) {
+      req('port.post', { portId: id, data: message === undefined ? null : message });
+    };
+    port.disconnect = function () {
+      delete portMap[id];
+      req('port.disconnect', { portId: id });
+    };
+    portMap[id] = port;
+    return port;
+  }
+
+  window.__rrfWorkerPortConnect = function (portId, nameJson, senderJson) {
+    var port = makeWorkerPort(portId, parse(nameJson, ''), parse(senderJson, {}));
+    runtimeOnConnect.dispatch(port);
+    return true;
+  };
+
+  window.__rrfWorkerPortMessage = function (portId, json) {
+    var port = portMap[portId];
+    if (!port) return;
+    var msg = parse(json, null);
+    port.onMessage.dispatch(msg, port);
+  };
+
+  window.__rrfWorkerPortDisconnect = function (portId) {
+    var port = portMap[portId];
+    if (!port) return;
+    delete portMap[portId];
+    port.onDisconnect.dispatch(port);
+  };
+
+  /** Worker-initiated connection (to its own popup/pages). Chrome returns a port synchronously. */
+  function connectPort(info) {
+    info = info || {};
+    var id = 'wport' + (++portSeq);
+    var port = makeWorkerPort(id, info.name || '', {});
+    req('port.openWorker', { portId: id, name: port.name });
+    return port;
+  }
+
   // ------------------------------------------------------- declarativeNetRequest
   var dnrRuleTypes = {
     BLOCK: 'block', REDIRECT: 'redirect', ALLOW: 'allow',
@@ -481,6 +534,8 @@
   chrome.contextMenus = contextMenus;
   chrome.webNavigation = webNavigation;
   chrome.declarativeNetRequest = declarativeNetRequest;
+  chrome.runtime.onConnect = runtimeOnConnect;
+  chrome.runtime.connect = connectPort;
   chrome.webRequest = webRequest;
   window.chrome = chrome;
   window.browser = chrome;

@@ -173,6 +173,16 @@ class ExtensionEngine(private val context: Context) {
         return arr.toString()
     }
 
+    /** The chrome.* shim injected into pages (content scripts and popups). */
+    fun pageShimCode(): String = pageShim
+
+    /**
+     * Document-start bundle for the given extension list; "" when nothing matches.
+     * Registered on every WebView by [WebViewPool.setContentScriptBundle].
+     */
+    fun contentScriptBundle(extensions: List<com.ferris.browser.data.ExtensionEntity>): String =
+        ContentScriptBundle.build(extensions, pageShim)
+
     /** Inject matching content scripts/styles for [url] into [webView]. Called on page commit. */
     fun injectForUrl(webView: WebView, url: String, extensions: List<ExtensionEntity>, extensionId: String? = null) {
         if (url.isBlank() || url.startsWith("about:") || url.startsWith("data:")) return
