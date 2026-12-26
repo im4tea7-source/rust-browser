@@ -623,7 +623,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         (wv as? com.ferris.browser.engine.RRFWebView)?.onLongPressHit = { view -> openPageMenu(view) }
-        wv.setOnLongClickListener { view -> openPageMenu(view) }
+        wv.setOnLongClickListener { view -> openPageMenu(view as WebView) }
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
