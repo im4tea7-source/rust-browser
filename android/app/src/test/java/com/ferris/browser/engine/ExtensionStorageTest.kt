@@ -81,7 +81,9 @@ class ExtensionStorageTest {
         storage.set("ext-d", """{"a":9}""", ExtensionStorage.AREA_SYNC)
 
         storage.remove("ext-d", """["a"]""", ExtensionStorage.AREA_LOCAL)
-        assertEquals(0, read("ext-d", ExtensionStorage.AREA_LOCAL).length())
+        val local = read("ext-d", ExtensionStorage.AREA_LOCAL)
+        assertFalse(local.has("a"))
+        assertEquals(2, local.getInt("b"))            // other keys untouched
         assertEquals(9, read("ext-d", ExtensionStorage.AREA_SYNC).getInt("a"))
 
         storage.clear("ext-d", ExtensionStorage.AREA_SYNC)
