@@ -103,6 +103,11 @@ class BrowserTab(
 class MainActivity : ComponentActivity() {
     private var nextTabId = 1L
     private val tabs = mutableStateListOf<BrowserTab>()
+    private lateinit var sessionStore: com.ferris.browser.engine.SessionStore
+    private lateinit var downloadStore: com.ferris.browser.engine.DownloadStore
+    private var restoreApplied = false
+    private var downloadsState by mutableStateOf<List<com.ferris.browser.engine.DownloadRecord>>(emptyList())
+    private var showDownloads by mutableStateOf(false)
     private var activeTabId by mutableStateOf<Long?>(null)
     private val closedStack = mutableListOf<BrowserTab>()
     private var showTabSwitcher by mutableStateOf(false)
@@ -153,6 +158,9 @@ class MainActivity : ComponentActivity() {
         // Collect settings + extensions
         // (collectAsState in compose would be cleaner; here we launch coroutines)
         // Initial tab
+        sessionStore = com.ferris.browser.engine.SessionStore(this)
+        downloadStore = com.ferris.browser.engine.DownloadStore(this)
+        downloadsState = downloadStore.all()
         val first = BrowserTab(id = nextTabId++, url = "https://duckduckgo.com", title = "RRF Start")
         tabs.add(first); activeTabId = first.id; omniboxText = first.url
 
@@ -176,7 +184,13 @@ class MainActivity : ComponentActivity() {
         }
         // Load persisted state
         lifecycleScope.launch {
-            app.settings.settings.collect { settingsState = it }
+            app.settings.settings.collect {
+                settingsState = it
+                if (!restoreApplied) {
+                    restoreApplied = true
+                    restoreSessionIfAny()
+                }
+            }
         }
         lifecycleScope.launch {
             app.db.extensionDao().all().let {
@@ -391,6 +405,60 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Replay the last session: tabs come back as "hibernated" entries and only
+     * the tab you were on is loaded, so a cold start stays instant.
+     */
+    private fun restoreSessionIfAny() {
+        if (!settingsState.restoreTabs) return
+        val session = sessionStore.load() ?: return
+        val saved = session.tabs.filter { it.url.isNotBlank() }
+        if (saved.isEmpty()) return
+        // Drop the placeholder tab; there is nothing to release yet (no WebView).
+        tabs.clear()
+        saved.forEach { s ->
+            val tab = BrowserTab(id = nextTabId++, url = s.url, title = s.title)
+            tab.startPage = s.startPage
+            tab.isPinned = s.pinned
+            tabs.add(tab)
+        }
+        val active = tabs[session.activeIndex.coerceIn(0, tabs.size - 1)]
+        activeTabId = active.id
+        omniboxText = active.url
+        if (!active.startPage) switchTab(active.id) else showTabSwitcher = false
+        android.widget.Toast.makeText(
+            this,
+            "Restored ${tabs.size} tab" + (if (tabs.size == 1) "" else "s"),
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    /** Persist the current tab list (private tabs are never saved). */
+    private fun saveSession() {
+        val visible = tabs.filter { !it.isPrivate }
+        val activeIdx = visible.indexOfFirst { it.id == activeTabId }
+        sessionStore.save(
+            visible.map {
+                com.ferris.browser.engine.SavedTab(
+                    url = it.url,
+                    title = it.title,
+                    startPage = it.startPage,
+                    pinned = it.isPinned,
+                )
+            },
+            if (activeIdx < 0) 0 else activeIdx,
+        )
+    }
+
+    private fun refreshDownloads() {
+        downloadsState = downloadStore.all()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        saveSession()
+    }
+
     /** Rebuild and re-register the document-start content-script bundle. */
     private fun refreshContentScripts(list: List<com.ferris.browser.data.ExtensionEntity>) {
         val bundle = app.extensionEngine.contentScriptBundle(list)
@@ -495,6 +563,16 @@ class MainActivity : ComponentActivity() {
         applyUserAgent(wv, url)
         wv.loadUrl(url)
         showTabSwitcher = false
+        saveSession()
+    }
+
+    /** Add a tab in the background (no WebView until it is switched to). */
+    private fun newBackgroundTab(url: String) {
+        val tab = BrowserTab(id = nextTabId++, url = url, title = url)
+        tab.startPage = false
+        tabs.add(tab)
+        saveSession()
+        android.widget.Toast.makeText(this, "Opened in background", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun closeTab(id: Long) {
@@ -508,6 +586,7 @@ class MainActivity : ComponentActivity() {
             if (next != null) omniboxText = next.url
         }
         if (tabs.isEmpty()) newTab()
+        saveSession()
     }
 
     private fun switchTab(id: Long) {
@@ -523,23 +602,19 @@ class MainActivity : ComponentActivity() {
             wv.loadUrl(tab.url)
         }
         showTabSwitcher = false
+        saveSession()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun attachClients(wv: WebView, tab: BrowserTab) {
         installStoreDocumentScript(wv)
-        // Long-press a link/image -> our page menu (text keeps native selection).
-        wv.setOnLongClickListener { view ->
-            val webView = view as WebView
-            val hit = webView.hitTestResult
-            val extra = hit.extra
-            val link = if (hit.type == WebView.HitTestResult.ANCHOR_TYPE ||
-                hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
-                hit.type == WebView.HitTestResult.IMAGE_ANCHOR_TYPE
-            ) extra else null
-            val image = if (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
-                hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-            ) extra else null
+        // Long-press a link/image -> our page menu. Handled inside RRFWebView
+        // (performLongClick), because WebView's own gesture detector swallows
+        // View.setOnLongClickListener for anchors — that was the bug where
+        // nothing appeared when holding a link.
+        val openPageMenu: (WebView) -> Boolean = { webView ->
+            val (link, image) = (webView as? com.ferris.browser.engine.RRFWebView)?.hitLinks()
+                ?: (null to null)
             if (link == null && image == null) {
                 false
             } else {
@@ -547,6 +622,8 @@ class MainActivity : ComponentActivity() {
                 true
             }
         }
+        (wv as? com.ferris.browser.engine.RRFWebView)?.onLongPressHit = { view -> openPageMenu(view) }
+        wv.setOnLongClickListener { view -> openPageMenu(view) }
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
@@ -731,7 +808,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            DownloadHandler(this@MainActivity).handleDownload(url, userAgent, contentDisposition, mimeType)
+            DownloadHandler(this@MainActivity, downloadStore) { refreshDownloads() }
+                .handleDownload(url, userAgent, contentDisposition, mimeType)
         }
     }
 
@@ -1152,6 +1230,29 @@ class MainActivity : ComponentActivity() {
                             }
                         })
                         com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Search, "Find in page", onClick = { showMenu = false; showFind = true })
+                        com.ferris.browser.ui.aero.AeroRow(
+                            icon = Icons.Filled.Download,
+                            title = "Downloads",
+                            subtitle = if (downloadsState.isEmpty()) "Nothing downloaded yet" else "${downloadsState.size} files",
+                            onClick = { showMenu = false; refreshDownloads(); showDownloads = true },
+                        )
+                        com.ferris.browser.ui.aero.AeroRow(
+                            icon = Icons.Filled.TouchApp,
+                            title = "Page actions",
+                            subtitle = "Open link, copy link, image actions",
+                            onClick = {
+                                showMenu = false
+                                val (link, image) = (activeWebView() as? com.ferris.browser.engine.RRFWebView)
+                                    ?.hitLinks() ?: (null to null)
+                                pageMenu = PageContextMenu(
+                                    activeTab?.url ?: "",
+                                    link,
+                                    image,
+                                    null,
+                                    activeTabId ?: 0L,
+                                )
+                            },
+                        )
                         com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Share, "Share", onClick = {
                             showMenu = false
                             val i = Intent(Intent.ACTION_SEND).apply {
@@ -1188,6 +1289,117 @@ class MainActivity : ComponentActivity() {
             }
 
 
+            // ---- Downloads ----
+            if (showDownloads) {
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = "Downloads",
+                    subtitle = if (downloadsState.isEmpty()) "Nothing yet" else "${downloadsState.size} files",
+                    onDismiss = { showDownloads = false },
+                    content = {
+                        if (downloadsState.isEmpty()) {
+                            Text(
+                                "Files you download from pages land here, with live progress. " +
+                                    "They are saved to the system Downloads folder.",
+                                color = p.textSecondary,
+                                fontSize = 12.5.sp,
+                                modifier = Modifier.padding(8.dp),
+                            )
+                        } else {
+                            Column(Modifier.heightIn(max = 420.dp)) {
+                                androidx.compose.foundation.lazy.LazyColumn {
+                                    items(downloadsState, key = { it.id }) { rec ->
+                                        val info = com.ferris.browser.engine.DownloadStore.info(context, rec.id)
+                                        val done = info?.done == true
+                                        val failed = info?.failed == true
+                                        Column {
+                                            com.ferris.browser.ui.aero.AeroRow(
+                                                icon = if (done) Icons.Filled.InsertDriveFile else Icons.Filled.Download,
+                                                title = rec.fileName,
+                                                subtitle = buildString {
+                                                    append(info?.status ?: "Gone")
+                                                    info?.total?.takeIf { it > 0 }?.let {
+                                                        append(" · ")
+                                                        append(com.ferris.browser.engine.DownloadStore.humanSize(it))
+                                                    }
+                                                    append(" · ")
+                                                    append(
+                                                        android.text.format.DateFormat.format(
+                                                            "MMM d, HH:mm",
+                                                            rec.startedAt,
+                                                        ),
+                                                    )
+                                                },
+                                                onClick = {
+                                                    if (done) {
+                                                        val uri = com.ferris.browser.engine.DownloadStore
+                                                            .uriFor(context, rec.id)
+                                                        if (uri != null) {
+                                                            runCatching {
+                                                                context.startActivity(
+                                                                    Intent(Intent.ACTION_VIEW).apply {
+                                                                        setDataAndType(uri, rec.mime.ifBlank { "*/*" })
+                                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                    },
+                                                                )
+                                                            }.onFailure {
+                                                                android.widget.Toast.makeText(
+                                                                    context,
+                                                                    "No app can open this file",
+                                                                    android.widget.Toast.LENGTH_SHORT,
+                                                                ).show()
+                                                            }
+                                                        }
+                                                    } else {
+                                                        shareText(rec.url)
+                                                    }
+                                                },
+                                                trailing = {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        IconButton(onClick = {
+                                                            shareText(rec.url)
+                                                        }) {
+                                                            Icon(Icons.Filled.Share, "Share link", tint = p.textSecondary)
+                                                        }
+                                                        IconButton(onClick = {
+                                                            com.ferris.browser.engine.DownloadStore
+                                                                .removeFromManager(context, rec.id)
+                                                            downloadStore.remove(rec.id)
+                                                            refreshDownloads()
+                                                        }) {
+                                                            Icon(Icons.Filled.Delete, "Remove", tint = p.textSecondary)
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                            val progress = info?.progress ?: -1
+                                            if (!done && !failed && progress >= 0) {
+                                                LinearProgressIndicator(
+                                                    progress = progress / 100f,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(start = 44.dp, end = 16.dp, bottom = 8.dp)
+                                                        .height(3.dp),
+                                                    color = p.aqua,
+                                                )
+                                            }
+                                            if (failed) {
+                                                Text(
+                                                    "Download failed — tap the row to copy the link.",
+                                                    color = p.danger,
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.padding(start = 44.dp, bottom = 8.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+
             // ---- Page actions (long-press menu + chrome.contextMenus) ----
             pageMenu?.let { menu ->
                 val ctxSet = mutableSetOf("page").apply {
@@ -1207,6 +1419,14 @@ class MainActivity : ComponentActivity() {
                                 onClick = { pageMenu = null; setStartPage(false); newTab(link) },
                             )
                             com.ferris.browser.ui.aero.AeroRow(
+                                Icons.Filled.TabUnselected, "Open link in background",
+                                onClick = { pageMenu = null; newBackgroundTab(link) },
+                            )
+                            com.ferris.browser.ui.aero.AeroRow(
+                                Icons.Filled.VisibilityOff, "Open link in private tab",
+                                onClick = { pageMenu = null; newTab(link, isPrivate = true) },
+                            )
+                            com.ferris.browser.ui.aero.AeroRow(
                                 Icons.Filled.ContentCopy, "Copy link",
                                 onClick = { pageMenu = null; copyToClipboard(link) },
                             )
@@ -1223,6 +1443,14 @@ class MainActivity : ComponentActivity() {
                             com.ferris.browser.ui.aero.AeroRow(
                                 Icons.Filled.ContentCopy, "Copy image address",
                                 onClick = { pageMenu = null; copyToClipboard(image) },
+                            )
+                            com.ferris.browser.ui.aero.AeroRow(
+                                Icons.Filled.Download, "Download image",
+                                onClick = {
+                                    pageMenu = null
+                                    DownloadHandler(this@MainActivity, downloadStore) { refreshDownloads() }
+                                        .handleDownload(image, "", "", "image/*")
+                                },
                             )
                         }
                         if (extItems.isNotEmpty()) {
@@ -1794,7 +2022,10 @@ class MainActivity : ComponentActivity() {
                                         onClick = { showSettings = false; showThemes = true },
                                     )
                                     Spacer(Modifier.height(8.dp))
-                                    SettingSwitch("Desktop mode", settingsState.desktopUa) { setDesktopMode(it) }
+                                    SettingSwitch("Restore tabs on startup", settingsState.restoreTabs) {
+                                    scope.launch { app.settings.setRestoreTabs(it) }
+                                }
+                                SettingSwitch("Desktop mode", settingsState.desktopUa) { setDesktopMode(it) }
                                     Spacer(Modifier.height(14.dp))
                                     Text(
                                         "Rust core: v" + (try { FerrisNative.nativeVersion() } catch (_: Exception) { "dev (no .so)" }),

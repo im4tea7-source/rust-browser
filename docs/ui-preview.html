@@ -585,6 +585,32 @@
     </div>
   </div>
 
+<h1 style="margin-top:46px">💾 v2.2.0 — session restore, downloads, long-press menu</h1>
+<div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">
+<pre style="margin:0; color:#bfe6ff; font:12.5px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">
+hold a link ──▶ RRFWebView.performLongClick()   ← the hook WebView actually calls
+                     │
+                     ▼
+   Open in new tab · Open in background · Open in private tab
+   Copy link · Share link
+   Open image in new tab · Copy image address · Download image
+   ── From extensions: contextMenus items ──
+</pre>
+</div>
+<div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+  <div class="tcard" style="background:linear-gradient(180deg,#152C3E,#08161F); color:#E8F6FF">
+    <div class="tname">Session restore</div><div class="t3d">session.json · hibernated tabs</div><div class="tsub" style="color:#A9D6EC">only the active tab loads; private tabs never saved</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#152C3E,#08161F); color:#E8F6FF">
+    <div class="tname">Downloads</div><div class="t3d">live progress · open · share · delete</div><div class="tsub" style="color:#A9D6EC">DownloadStore index + DownloadManager status</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#152C3E,#08161F); color:#E8F6FF">
+    <div class="tname">Long-press menu</div><div class="t3d">fixed for links and images</div><div class="tsub" style="color:#A9D6EC">performLongClick override, plus a Page actions row</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#152C3E,#08161F); color:#E8F6FF">
+    <div class="tname">Tests</div><div class="t3d">SessionStoreTest · DownloadStoreTest</div><div class="tsub" style="color:#A9D6EC">round-trip, clamping, dedupe, sizes</div>
+  </div>
+</div>
 <h1 style="margin-top:46px">🔌 v2.1.0 — ports, document_start, manager</h1>
 <div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">
 <pre style="margin:0; color:#bfe6ff; font:12.5px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">

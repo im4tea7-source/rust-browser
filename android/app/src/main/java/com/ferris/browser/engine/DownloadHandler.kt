@@ -10,7 +10,11 @@ import android.widget.Toast
 import com.ferris.browser.rust.FerrisNative
 
 /** DownloadManager-backed downloads with dangerous-file warnings (Rust security check). */
-class DownloadHandler(private val context: Context) {
+class DownloadHandler(
+    private val context: Context,
+    private val store: DownloadStore? = null,
+    private val onEnqueued: (() -> Unit)? = null,
+) {
     fun handleDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
         val ext = try { FerrisNative.nativeDangerousExtension(url) } catch (_: UnsatisfiedLinkError) { "" }
         if (ext.isNotEmpty()) {
@@ -29,7 +33,17 @@ class DownloadHandler(private val context: Context) {
         }
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         try {
-            dm.enqueue(request)
+            val id = dm.enqueue(request)
+            store?.add(
+                DownloadRecord(
+                    id = id,
+                    fileName = fileName,
+                    url = url,
+                    mime = mimeType,
+                    startedAt = System.currentTimeMillis(),
+                ),
+            )
+            onEnqueued?.invoke()
             Toast.makeText(context, "Downloading $fileName", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(context, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()

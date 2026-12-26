@@ -83,7 +83,7 @@ class WebViewPool(private val context: Context) {
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private fun createWebView(prefs: BrowserSettings, bridge: ChromeBridge): WebView {
-        return WebView(context).apply {
+        return RRFWebView(context).apply {
             settings.javaScriptEnabled = prefs.jsEnabled
             settings.domStorageEnabled = true
             settings.databaseEnabled = true

@@ -105,6 +105,32 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 💾 Session restore · downloads list · long-press menu (v2.2.0)
+
+**Session / tab restore** — the tab list is written to `filesDir/session.json` on
+pause/stop and after every tab change, and replayed on the next launch. Only the
+tab you were on is loaded; the rest come back hibernated and load when you switch
+to them, so cold starts stay fast. Private tabs are never persisted. Toggle:
+Settings → *Restore tabs on startup*.
+
+**Downloads list** — `DownloadStore` indexes every request we hand to
+DownloadManager, so Menu → **Downloads** shows file name, live progress, size and
+date, with open / share / delete per row. Completed files open through the
+system handler; failed ones tell you the download failed and let you copy the
+link.
+
+**Long-press fixed** — holding a link produced no menu. `View.setOnLongClickListener`
+is unreliable on WebView: Chromium's gesture detector consumes the press for text
+selection first. `RRFWebView.performLongClick()` is the hook that actually fires,
+so the menu now opens on a link or image with:
+
+* Open link in new tab · **Open link in background** · Open link in private tab
+* Copy link · Share link
+* Open image in new tab · Copy image address · **Download image**
+* any `chrome.contextMenus` items from installed extensions
+
+Menu → **Page actions** opens the same sheet without needing a hit-test.
+
 ### 🔌 Ports · document_start scripts · extension manager (v2.1.0)
 
 | Piece | Notes |
