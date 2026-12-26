@@ -256,6 +256,8 @@ fun rank(commands: List<AeroCommand>, query: String): List<AeroCommand> {
             var score = 0
             if (title.startsWith(q)) score += 100
             if (title.contains(q)) score += 40
+            // Shorter titles win ties: "the" should hit *Themes* before "themeforest.net".
+            score += ((20 - title.length).coerceAtLeast(0)) * 2
             if (keys.contains(q)) score += 20
             if (sub.contains(q)) score += 10
             tokens.forEach { t ->
