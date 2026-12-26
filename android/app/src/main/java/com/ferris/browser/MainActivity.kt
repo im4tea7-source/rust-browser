@@ -394,6 +394,8 @@ class MainActivity : ComponentActivity() {
     /** Rebuild and re-register the document-start content-script bundle. */
     private fun refreshContentScripts(list: List<com.ferris.browser.data.ExtensionEntity>) {
         val bundle = app.extensionEngine.contentScriptBundle(list)
+        app.extensionEngine.contentBundle = bundle
+        app.chromeBridge.contentBundleProvider = { app.extensionEngine.contentBundle }
         app.webViewPool.setContentScriptBundle(bundle)
     }
 

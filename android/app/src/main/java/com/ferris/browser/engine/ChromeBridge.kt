@@ -42,6 +42,9 @@ class ChromeBridge(
     var webStoreStatus: ((String) -> String)? = null
     var webStoreInstall: ((String, String, (Boolean, String) -> Unit) -> Unit)? = null
 
+    /** Live content-script bundle for the document-start dispatcher. */
+    var contentBundleProvider: () -> String = { "" }
+
     /** JSON array of the open tabs, for chrome.tabs.query in page contexts. */
     var tabsProvider: () -> String = { "[]" }
 
@@ -61,6 +64,9 @@ class ChromeBridge(
             }
 
             "storage.local.clear" -> { storage.clear(extId); "{}" }
+
+            // document-start dispatcher: hand the page the current script bundle
+            "ext.bundle" -> try { contentBundleProvider() } catch (_: Exception) { "" }
 
             "runtime.getManifest" -> manifestJson(extId)
             "runtime.getURL" -> ""

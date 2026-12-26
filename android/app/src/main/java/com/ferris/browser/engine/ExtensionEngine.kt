@@ -173,6 +173,10 @@ class ExtensionEngine(private val context: Context) {
         return arr.toString()
     }
 
+    /** Current content-script bundle, fetched by the document-start dispatcher. */
+    @Volatile
+    var contentBundle: String = ""
+
     /** The chrome.* shim injected into pages (content scripts and popups). */
     fun pageShimCode(): String = pageShim
 

@@ -15,48 +15,47 @@ class WebViewPool(private val context: Context) {
     private val pool = mutableListOf<WebView>()
     private val inUse = mutableMapOf<Long, WebView>() // tabId -> WebView
 
-    /** Document-start content-script bundle registered on every WebView (v2.1.0). */
+    /**
+     * Document-start content scripts (v2.1.0).
+     *
+     * Instead of re-registering a script every time the extension set changes
+     * (the AndroidX API has no reliable removal on older webkit versions), each
+     * WebView gets ONE tiny dispatcher at document start. It asks the native
+     * bridge for the current bundle and runs it — so a newly installed extension
+     * applies on the very next navigation without touching existing WebViews.
+     */
     private var contentScripts: String = ""
-    private val scriptIds = mutableMapOf<WebView, String>()
+    private val dispatcherInstalled = mutableSetOf<WebView>()
+
+    @Volatile
+    var docStartSupported: Boolean = false
+        private set
 
     /** True when content scripts run at document_start through WebViewCompat. */
     val contentScriptsActive: Boolean
-        get() = contentScripts.isNotEmpty() && runCatching {
+        get() = contentScripts.isNotEmpty() && docStartSupported
+
+    init {
+        docStartSupported = runCatching {
             androidx.webkit.WebViewFeature.isFeatureSupported(
                 androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT,
             )
         }.getOrDefault(false)
+    }
 
-    /**
-     * Register (or replace) the content-script bundle. Called whenever the set of
-     * enabled extensions changes; the AndroidX API only applies to *future*
-     * navigations, so already-loaded pages keep what they were started with.
-     */
+    /** Called whenever the enabled-extension set changes. */
     @Synchronized
     fun setContentScriptBundle(js: String) {
         contentScripts = js
-        val all = (pool + inUse.values).distinct()
-        all.forEach { applyBundle(it) }
+        (pool + inUse.values).distinct().forEach { installDispatcher(it) }
     }
 
     @Synchronized
-    private fun applyBundle(wv: WebView) {
-        if (!runCatching {
-                androidx.webkit.WebViewFeature.isFeatureSupported(
-                    androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT,
-                )
-            }.getOrDefault(false)
-        ) return
-        scriptIds.remove(wv)?.let { id ->
-            runCatching { androidx.webkit.WebViewCompat.removeDocumentStartJavaScript(wv, id) }
-        }
-        if (contentScripts.isEmpty()) return
+    private fun installDispatcher(wv: WebView) {
+        if (!docStartSupported || contentScripts.isEmpty()) return
+        if (!dispatcherInstalled.add(wv)) return
         runCatching {
-            scriptIds[wv] = androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
-                wv,
-                contentScripts,
-                setOf("*"),
-            )
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(wv, DISPATCHER_JS, setOf("*"))
         }
     }
 
@@ -65,7 +64,7 @@ class WebViewPool(private val context: Context) {
         inUse[tabId]?.let { return it }
         val wv = pool.removeLastOrNull() ?: createWebView(prefs, bridge)
         applySettings(wv, prefs)
-        applyBundle(wv)
+        installDispatcher(wv)
         inUse[tabId] = wv
         return wv
     }
@@ -143,6 +142,21 @@ class WebViewPool(private val context: Context) {
     }
 
     companion object {
+        /**
+         * Runs before the page's HTML exists: fetches the live content-script
+         * bundle from `FerrisBridge` and evaluates it in this document.
+         */
+        private val DISPATCHER_JS = """
+            (function () {
+              try {
+                if (window.__rrfDispatcher) return;
+                window.__rrfDispatcher = true;
+                var bundle = window.FerrisBridge && window.FerrisBridge.call('ext.bundle', '{}');
+                if (bundle && bundle.length > 2) { (new Function(bundle))(); }
+              } catch (e) { /* no bridge yet: nothing to inject */ }
+            })();
+        """.trimIndent()
+
         const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     }
