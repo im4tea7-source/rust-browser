@@ -585,6 +585,35 @@
     </div>
   </div>
 
+<h1 style="margin-top:46px">🧱 v2.7.0 — debt pass + storage areas</h1>
+<div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">
+<pre style="margin:0; color:#bfe6ff; font:12.5px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">
+MainActivity.kt              2597 ─▶  847
+  BrowserScreen()           1495 ─▶  555   ui/screens/BrowserScreen.kt
+  panels (11)                976 ─▶    0   ui/panels/*.kt
+  attachClients()            220 ─▶    0   web/WebViewClients.kt
+  TabGroup + BrowserTab       37 ─▶    0   BrowserTab.kt
+
+chrome.storage.local   ──▶  &lt;extId&gt;.json        persists
+chrome.storage.sync    ──▶  &lt;extId&gt;.sync.json   persists
+chrome.storage.session ──▶  memory only          dies with the process
+chrome.storage.onChanged  fires with (changes, "session")
+</pre>
+</div>
+<div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+  <div class="tcard" style="background:linear-gradient(180deg,#1B2436,#0A0F18); color:#E9F0FF">
+    <div class="tname">Scripted carve-out</div><div class="t3d">no hand-editing</div><div class="tsub" style="color:#AEBBD6">tools/extract_panels.py + move_member.py</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#1B2436,#0A0F18); color:#E9F0FF">
+    <div class="tname">Panel extensions</div><div class="t3d">MainActivity.XPanel()</div><div class="tsub" style="color:#AEBBD6">no 40-param callback wall</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#1B2436,#0A0F18); color:#E9F0FF">
+    <div class="tname">3 real areas</div><div class="t3d">local · sync · session</div><div class="tsub" style="color:#AEBBD6">session never hits disk</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#1B2436,#0A0F18); color:#E9F0FF">
+    <div class="tname">45 + 36 tests</div><div class="t3d">shim + JVM</div><div class="tsub" style="color:#AEBBD6">8 new storage-area cases</div>
+  </div>
+</div>
 <h1 style="margin-top:46px">⌘ v2.6.1 — Ctrl+K command palette + theme icons</h1>
 <div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">
 <pre style="margin:0; color:#bfe6ff; font:12.5px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">
