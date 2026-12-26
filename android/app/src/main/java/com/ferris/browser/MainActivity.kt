@@ -1,5 +1,6 @@
 package com.ferris.browser
 
+import com.ferris.browser.ui.panels.*
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
@@ -117,65 +118,65 @@ class BrowserTab(
 }
 
 class MainActivity : ComponentActivity() {
-    private var nextTabId = 1L
-    private val tabs = mutableStateListOf<BrowserTab>()
-    private val groups = mutableStateListOf<TabGroup>()
-    private var nextGroupId = 1L
-    private lateinit var sessionStore: com.ferris.browser.engine.SessionStore
-    private lateinit var downloadStore: com.ferris.browser.engine.DownloadStore
-    private var restoreApplied = false
-    private var downloadsState by mutableStateOf<List<com.ferris.browser.engine.DownloadRecord>>(emptyList())
-    private var showDownloads by mutableStateOf(false)
-    private var filterStatus by mutableStateOf(com.ferris.browser.engine.FilterLists.status)
-    private lateinit var siteSettings: com.ferris.browser.engine.SiteSettings
-    private var showSiteSettings by mutableStateOf(false)
-    private var showPalette by mutableStateOf(false)
-    private var paletteQuery by mutableStateOf("")
-    private var sitePrefsVersion by mutableStateOf(0)
-    private var filterBusy by mutableStateOf(false)
-    private var activeTabId by mutableStateOf<Long?>(null)
-    private val closedStack = mutableListOf<BrowserTab>()
-    private var showTabSwitcher by mutableStateOf(false)
-    private var showMenu by mutableStateOf(false)
-    private var showFind by mutableStateOf(false)
-    private var findQuery by mutableStateOf("")
-    private var showExtensions by mutableStateOf(false)
-    private var showSettings by mutableStateOf(false)
-    private var showThemes by mutableStateOf(false)
-    private var pageMenu by mutableStateOf<PageContextMenu?>(null)
+    internal var nextTabId = 1L
+    internal val tabs = mutableStateListOf<BrowserTab>()
+    internal val groups = mutableStateListOf<TabGroup>()
+    internal var nextGroupId = 1L
+    internal lateinit var sessionStore: com.ferris.browser.engine.SessionStore
+    internal lateinit var downloadStore: com.ferris.browser.engine.DownloadStore
+    internal var restoreApplied = false
+    internal var downloadsState by mutableStateOf<List<com.ferris.browser.engine.DownloadRecord>>(emptyList())
+    internal var showDownloads by mutableStateOf(false)
+    internal var filterStatus by mutableStateOf(com.ferris.browser.engine.FilterLists.status)
+    internal lateinit var siteSettings: com.ferris.browser.engine.SiteSettings
+    internal var showSiteSettings by mutableStateOf(false)
+    internal var showPalette by mutableStateOf(false)
+    internal var paletteQuery by mutableStateOf("")
+    internal var sitePrefsVersion by mutableStateOf(0)
+    internal var filterBusy by mutableStateOf(false)
+    internal var activeTabId by mutableStateOf<Long?>(null)
+    internal val closedStack = mutableListOf<BrowserTab>()
+    internal var showTabSwitcher by mutableStateOf(false)
+    internal var showMenu by mutableStateOf(false)
+    internal var showFind by mutableStateOf(false)
+    internal var findQuery by mutableStateOf("")
+    internal var showExtensions by mutableStateOf(false)
+    internal var showSettings by mutableStateOf(false)
+    internal var showThemes by mutableStateOf(false)
+    internal var pageMenu by mutableStateOf<PageContextMenu?>(null)
 
     /** What a long-press hit, so the page menu and extensions can act on it. */
-    private data class PageContextMenu(
+    internal data class PageContextMenu(
         val pageUrl: String,
         val linkUrl: String?,
         val imageUrl: String?,
         val selectionText: String?,
         val tabId: Long,
     )
-    private var showHistory by mutableStateOf(false)
-    private var showBookmarks by mutableStateOf(false)
-    private var popupExtension by mutableStateOf<ExtensionEntity?>(null)
-    private var securityWarning by mutableStateOf("")
-    private var omniboxText by mutableStateOf("")
-    private var omniboxFocused by mutableStateOf(false)
-    private var suggestions by mutableStateOf<List<HistoryEntity>>(emptyList())
-    private var settingsState by mutableStateOf(com.ferris.browser.data.BrowserSettings())
-    private var extensionsState by mutableStateOf<List<ExtensionEntity>>(emptyList())
-    private var historyState by mutableStateOf<List<HistoryEntity>>(emptyList())
-    private var bookmarksState by mutableStateOf<List<BookmarkEntity>>(emptyList())
-    private var fullscreenView by mutableStateOf<View?>(null)
-    private var workerHost: com.ferris.browser.engine.ExtensionWorkerHost? = null
-    private var extBadges by mutableStateOf<Map<String, String>>(emptyMap())
-    private var showStoreInput by mutableStateOf(false)
-    private var storeInput by mutableStateOf("")
-    private var storeBusy by mutableStateOf(false)
-    private val storeInstallsInFlight = mutableSetOf<String>()
-    private val storeScriptDone = java.util.WeakHashMap<WebView, Boolean>()
-    private var extLogs by mutableStateOf<Map<String, String>>(emptyMap())
-    private var customViewCallback by mutableStateOf<WebChromeClient.CustomViewCallback?>(null)
+    internal var showHistory by mutableStateOf(false)
+    internal var showBookmarks by mutableStateOf(false)
+    internal var popupExtension by mutableStateOf<ExtensionEntity?>(null)
+    internal var securityWarning by mutableStateOf("")
+    internal var omniboxText by mutableStateOf("")
+    internal var omniboxFocused by mutableStateOf(false)
+    internal var suggestions by mutableStateOf<List<HistoryEntity>>(emptyList())
+    internal var settingsState by mutableStateOf(com.ferris.browser.data.BrowserSettings())
+    internal var extensionsState by mutableStateOf<List<ExtensionEntity>>(emptyList())
+    internal var historyState by mutableStateOf<List<HistoryEntity>>(emptyList())
+    internal var bookmarksState by mutableStateOf<List<BookmarkEntity>>(emptyList())
+    internal var fullscreenView by mutableStateOf<View?>(null)
+    internal var workerHost: com.ferris.browser.engine.ExtensionWorkerHost? = null
+    internal var extBadges by mutableStateOf<Map<String, String>>(emptyMap())
+    internal var showStoreInput by mutableStateOf(false)
+    internal var storeInput by mutableStateOf("")
+    internal var storeBusy by mutableStateOf(false)
+    internal val storeInstallsInFlight = mutableSetOf<String>()
+    internal val storeScriptDone = java.util.WeakHashMap<WebView, Boolean>()
+    internal var extLogs by mutableStateOf<Map<String, String>>(emptyMap())
+    internal var customViewCallback by mutableStateOf<WebChromeClient.CustomViewCallback?>(null)
 
-    private val app get() = application as FerrisApplication
-    private val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
+    internal val app get() = application as FerrisApplication
+    internal val activeTab: BrowserTab? get() = tabs.firstOrNull { it.id == activeTabId }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -238,7 +239,7 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------
     // Extension runtime (MV3 background service workers)
     // ------------------------------------------------------------------
-    private fun setUpExtensionRuntime() {
+    internal fun setUpExtensionRuntime() {
         val host = com.ferris.browser.engine.ExtensionWorkerHost(this, app.chromeBridge.storage)
         host.extensionsProvider = { extensionsState }
         host.tabsProvider = {
@@ -288,7 +289,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Deliver a worker's chrome.tabs.sendMessage to the page in [tabId]. */
-    private fun dispatchToTab(tabId: Long, reqId: String, dataJson: String): Boolean {
+    internal fun dispatchToTab(tabId: Long, reqId: String, dataJson: String): Boolean {
         val wv = app.webViewPool.webViewFor(tabId) ?: return false
         val js = "window.__rrfChromeDispatch && window.__rrfChromeDispatch(" +
             "${org.json.JSONObject.quote(reqId)}, ${org.json.JSONObject.quote(dataJson)});"
@@ -299,10 +300,10 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------
     // Chrome Web Store integration
     // ------------------------------------------------------------------
-    private val storePrefs by lazy { getSharedPreferences("webstore", MODE_PRIVATE) }
+    internal val storePrefs by lazy { getSharedPreferences("webstore", MODE_PRIVATE) }
 
     /** True for both the new and the legacy store hosts. */
-    private fun isStoreUrl(url: String): Boolean =
+    internal fun isStoreUrl(url: String): Boolean =
         url.startsWith("https://chromewebstore.google.com") ||
             url.startsWith("https://chrome.google.com/webstore") ||
             url.startsWith("https://chrome.google.com/webstorecatalog")
@@ -312,7 +313,7 @@ class MainActivity : ComponentActivity() {
      * so store pages get a desktop Chrome UA. Everything else keeps the normal
      * (mobile) UA unless the user asked for desktop mode in Settings.
      */
-    private fun applyUserAgent(wv: WebView, url: String) {
+    internal fun applyUserAgent(wv: WebView, url: String) {
         // Per-site desktop override wins over the global mode (v2.5.0).
         val siteDesktop = if (url.isBlank()) null else siteSettings.forUrl(url).desktopUa
         val desktop = siteDesktop ?: settingsState.desktopUa
@@ -325,7 +326,7 @@ class MainActivity : ComponentActivity() {
      * which the WebSettings UA string does not reliably change. A document-start
      * script (runs before any page JS) pins both on store origins.
      */
-    private fun installStoreDocumentScript(wv: WebView) {
+    internal fun installStoreDocumentScript(wv: WebView) {
         if (storeScriptDone.putIfAbsent(wv, true) != null) return
         if (!androidx.webkit.WebViewFeature.isFeatureSupported(
                 androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT
@@ -379,7 +380,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** WebView gives us no resource type; derive the closest DNR equivalent. */
-    private fun guessResourceType(request: WebResourceRequest): String {
+    internal fun guessResourceType(request: WebResourceRequest): String {
         if (request.isForMainFrame) return "main_frame"
         val accept = request.requestHeaders?.entries
             ?.firstOrNull { it.key.equals("Accept", ignoreCase = true) }?.value ?: ""
@@ -402,7 +403,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Canned response for a blocked request: a readable page for top-level loads. */
-    private fun blockedResponse(forMainFrame: Boolean, url: String?): WebResourceResponse {
+    internal fun blockedResponse(forMainFrame: Boolean, url: String?): WebResourceResponse {
         val headers = HashMap<String, String>()
         headers["Cache-Control"] = "no-store"
         headers[com.ferris.browser.engine.RequestBlocker.BLOCKED_HEADER] = "1"
@@ -439,7 +440,7 @@ class MainActivity : ComponentActivity() {
      * Replay the last session: tabs come back as "hibernated" entries and only
      * the tab you were on is loaded, so a cold start stays instant.
      */
-    private fun restoreSessionIfAny() {
+    internal fun restoreSessionIfAny() {
         if (!settingsState.restoreTabs) return
         val session = sessionStore.load() ?: return
         val saved = session.tabs.filter { it.url.isNotBlank() }
@@ -471,7 +472,7 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------------------------------------------------------------- tab groups
-    private fun createGroup(name: String = "", colorIndex: Int = -1): TabGroup {
+    internal fun createGroup(name: String = "", colorIndex: Int = -1): TabGroup {
         val idx = if (colorIndex >= 0) colorIndex else groups.size
         val group = TabGroup(
             id = nextGroupId++,
@@ -483,7 +484,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** New tab created directly inside a group ("Open in new group", group header +). */
-    private fun newTabInGroup(groupId: Long, url: String = settingsState.homepage) {
+    internal fun newTabInGroup(groupId: Long, url: String = settingsState.homepage) {
         val tab = BrowserTab(id = nextTabId++, url = url)
         tab.groupId = groupId
         tab.startPage = false
@@ -493,7 +494,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Open a link in a brand-new group — the "Open in new group" menu action. */
-    private fun openInNewGroup(url: String) {
+    internal fun openInNewGroup(url: String) {
         val group = createGroup()
         newTabInGroup(group.id, url)
         android.widget.Toast.makeText(
@@ -503,12 +504,12 @@ class MainActivity : ComponentActivity() {
         ).show()
     }
 
-    private fun assignTabToGroup(tabId: Long, groupId: Long?) {
+    internal fun assignTabToGroup(tabId: Long, groupId: Long?) {
         tabs.firstOrNull { it.id == tabId }?.groupId = groupId
         saveSession()
     }
 
-    private fun deleteGroup(groupId: Long) {
+    internal fun deleteGroup(groupId: Long) {
         // Tabs stay open; they simply become ungrouped.
         tabs.forEach { if (it.groupId == groupId) it.groupId = null }
         groups.removeAll { it.id == groupId }
@@ -516,7 +517,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Persist the current tab list (private tabs are never saved). */
-    private fun saveSession() {
+    internal fun saveSession() {
         val visible = tabs.filter { !it.isPrivate }
         val activeIdx = visible.indexOfFirst { it.id == activeTabId }
         sessionStore.save(
@@ -542,7 +543,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Compile (or drop) the built-in EasyList layer and refresh the UI status. */
-    private fun applyFilterListSetting(enabled: Boolean) {
+    internal fun applyFilterListSetting(enabled: Boolean) {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val st = com.ferris.browser.engine.FilterLists.load(this@MainActivity, enabled)
             app.requestBlocker.noteFilterRules(st.networkRules)
@@ -550,7 +551,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun updateFilterLists() {
+    internal fun updateFilterLists() {
         if (filterBusy) return
         filterBusy = true
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -565,7 +566,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun refreshDownloads() {
+    internal fun refreshDownloads() {
         downloadsState = downloadStore.all()
     }
 
@@ -575,7 +576,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Rebuild and re-register the document-start content-script bundle. */
-    private fun refreshContentScripts(list: List<com.ferris.browser.data.ExtensionEntity>) {
+    internal fun refreshContentScripts(list: List<com.ferris.browser.data.ExtensionEntity>) {
         val bundle = app.extensionEngine.contentScriptBundle(list)
         app.extensionEngine.contentBundle = bundle
         app.chromeBridge.contentBundleProvider = { app.extensionEngine.contentBundle }
@@ -583,12 +584,12 @@ class MainActivity : ComponentActivity() {
     }
 
     // ------------------------------------------------------------ per-site controls
-    private fun currentHost(): String = siteSettings.keyFor(activeTab?.url ?: "")
+    internal fun currentHost(): String = siteSettings.keyFor(activeTab?.url ?: "")
 
-    private fun sitePrefs(): com.ferris.browser.engine.SitePrefs =
+    internal fun sitePrefs(): com.ferris.browser.engine.SitePrefs =
         siteSettings.forHost(currentHost())
 
-    private fun updateSitePrefs(transform: (com.ferris.browser.engine.SitePrefs) -> com.ferris.browser.engine.SitePrefs) {
+    internal fun updateSitePrefs(transform: (com.ferris.browser.engine.SitePrefs) -> com.ferris.browser.engine.SitePrefs) {
         val host = currentHost()
         if (host.isEmpty()) return
         siteSettings.update(host, transform(siteSettings.forHost(host)))
@@ -599,7 +600,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Push per-site overrides onto a WebView (called before/at every navigation). */
-    private fun applySiteSettings(wv: WebView, url: String) {
+    internal fun applySiteSettings(wv: WebView, url: String) {
         if (url.isBlank() || url.startsWith("about:") || url.startsWith("data:")) return
         val prefs = siteSettings.forUrl(url)
         val js = prefs.jsEnabled ?: settingsState.jsEnabled
@@ -610,7 +611,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Expire every cookie stored for this host (there is no per-cookie delete API). */
-    private fun clearSiteData() {
+    internal fun clearSiteData() {
         val host = currentHost()
         val url = activeTab?.url ?: return
         if (host.isEmpty()) return
@@ -637,13 +638,13 @@ class MainActivity : ComponentActivity() {
         activeWebView()?.reload()
     }
 
-    private fun copyToClipboard(text: String) {
+    internal fun copyToClipboard(text: String) {
         val cm = getSystemService(android.content.ClipboardManager::class.java)
         cm?.setPrimaryClip(android.content.ClipData.newPlainText("RRF", text))
         android.widget.Toast.makeText(this, "Copied", android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    private fun shareText(text: String) {
+    internal fun shareText(text: String) {
         val i = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
@@ -651,11 +652,11 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent.createChooser(i, "Share"))
     }
 
-    private fun themeDisplayName(id: String): String =
+    internal fun themeDisplayName(id: String): String =
         com.ferris.browser.ui.aero.FerrisThemes.firstOrNull { it.id == id }?.label ?: id
 
     /** Flip between phone and desktop rendering for every open tab. */
-    private fun setDesktopMode(enabled: Boolean) {
+    internal fun setDesktopMode(enabled: Boolean) {
         lifecycleScope.launch { app.settings.setDesktopUa(enabled) }
         settingsState = settingsState.copy(desktopUa = enabled)
         tabs.forEach { tab ->
@@ -671,7 +672,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Install a store id, record it, refresh the extension list and notify the page. */
-    private fun webStoreInstall(id: String, pageUrl: String, done: (Boolean, String) -> Unit) {
+    internal fun webStoreInstall(id: String, pageUrl: String, done: (Boolean, String) -> Unit) {
         if (id in storeInstallsInFlight) { done(false, "Already installing…"); return }
         storeInstallsInFlight.add(id)
         lifecycleScope.launch {
@@ -698,9 +699,9 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------
     // Navigation helpers
     // ------------------------------------------------------------------
-    private fun activeWebView(): WebView? = activeTabId?.let { app.webViewPool.webViewFor(it) }
+    internal fun activeWebView(): WebView? = activeTabId?.let { app.webViewPool.webViewFor(it) }
 
-    private fun navigate(url: String) {
+    internal fun navigate(url: String) {
         val tab = activeTab ?: return
         val resolved = try {
             FerrisNative.nativeResolveUrl(url, settingsState.searchTemplate)
@@ -731,7 +732,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) { "" }
     }
 
-    private fun newTab(url: String = settingsState.homepage, isPrivate: Boolean = false) {
+    internal fun newTab(url: String = settingsState.homepage, isPrivate: Boolean = false) {
         val tab = BrowserTab(id = nextTabId++, url = url, isPrivate = isPrivate)
         tabs.add(tab); activeTabId = tab.id; omniboxText = url
         val wv = app.webViewPool.obtain(tab.id, settingsState, app.chromeBridge)
@@ -743,7 +744,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Add a tab in the background (no WebView until it is switched to). */
-    private fun newBackgroundTab(url: String) {
+    internal fun newBackgroundTab(url: String) {
         val tab = BrowserTab(id = nextTabId++, url = url, title = url)
         tab.startPage = false
         tabs.add(tab)
@@ -751,7 +752,7 @@ class MainActivity : ComponentActivity() {
         android.widget.Toast.makeText(this, "Opened in background", android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    private fun closeTab(id: Long) {
+    internal fun closeTab(id: Long) {
         val tab = tabs.firstOrNull { it.id == id } ?: return
         closedStack.add(tab)
         app.webViewPool.release(id)
@@ -765,7 +766,7 @@ class MainActivity : ComponentActivity() {
         saveSession()
     }
 
-    private fun switchTab(id: Long) {
+    internal fun switchTab(id: Long) {
         activeTabId = id
         val tab = tabs.firstOrNull { it.id == id } ?: return
         omniboxText = tab.url
@@ -782,7 +783,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun attachClients(wv: WebView, tab: BrowserTab) {
+    internal fun attachClients(wv: WebView, tab: BrowserTab) {
         installStoreDocumentScript(wv)
         // Long-press a link/image -> our page menu. Handled inside RRFWebView
         // (performLongClick), because WebView's own gesture detector swallows
@@ -1039,7 +1040,7 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    private fun bookmarkCurrent() {
+    internal fun bookmarkCurrent() {
         val tab = activeTab ?: return
         lifecycleScope.launch {
             app.db.bookmarkDao().insert(BookmarkEntity(url = tab.url, title = tab.title.ifBlank { tab.url }, createdMs = System.currentTimeMillis()))
@@ -1388,448 +1389,20 @@ class MainActivity : ComponentActivity() {
             }
 
             // ---- Tab switcher overlay ----
-            if (showTabSwitcher) {
-                com.ferris.browser.ui.aero.AeroTabSwitcher(
-                    tabs = tabs.map {
-                        com.ferris.browser.ui.aero.AeroTabItem(
-                            id = it.id,
-                            title = it.title,
-                            url = it.url,
-                            favicon = it.favicon,
-                            isPrivate = it.isPrivate,
-                            groupId = it.groupId,
-                        )
-                    },
-                    groups = groups.map {
-                        com.ferris.browser.ui.aero.AeroGroupItem(
-                            id = it.id,
-                            name = it.name,
-                            colorIndex = it.colorIndex,
-                            collapsed = it.collapsed,
-                        )
-                    },
-                    onNewGroup = {
-                        val g = createGroup()
-                        newTabInGroup(g.id)
-                        showTabSwitcher = true
-                    },
-                    onToggleGroup = { id ->
-                        groups.firstOrNull { it.id == id }?.let { it.collapsed = !it.collapsed }
-                    },
-                    onRenameGroup = { id, name ->
-                        groups.firstOrNull { it.id == id }?.name = name
-                        saveSession()
-                    },
-                    onRecolorGroup = { id, color ->
-                        groups.firstOrNull { it.id == id }?.colorIndex = color
-                        saveSession()
-                    },
-                    onDeleteGroup = { id -> deleteGroup(id) },
-                    onAssignTab = { tabId, groupId -> assignTabToGroup(tabId, groupId) },
-                    activeId = activeTabId,
-                    onNewGroupTab = { groupId ->
-                        newTabInGroup(groupId)
-                        showTabSwitcher = true
-                    },
-                    onSelect = { switchTab(it); showTabSwitcher = false },
-                    onClose = { closeTab(it) },
-                    onNewTab = {
-                        setStartPage(true)
-                        newTab()
-                        showTabSwitcher = false
-                    },
-                    onNewPrivate = {
-                        setStartPage(true)
-                        newTab(isPrivate = true)
-                        showTabSwitcher = false
-                    },
-                    onUndo = {
-                        val restored = closedStack.removeLastOrNull()
-                        if (restored != null) {
-                            tabs.add(restored)
-                            switchTab(restored.id)
-                        }
-                    },
-                    canUndo = closedStack.isNotEmpty(),
-                    onDone = { showTabSwitcher = false },
-                )
-            }
+            TabSwitcherPanel(setStartPage)
 
             // ---- Menu (aero sheet) ----
-            if (showMenu) {
-                com.ferris.browser.ui.aero.AeroSheet(
-                    title = "RRF Browser",
-                    subtitle = "A rust-powered browser · Chrome MV3 extensions",
-                    onDismiss = { showMenu = false },
-                    content = {
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Add, "New tab", onClick = { showMenu = false; newTab() })
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.VisibilityOff, "New private tab", onClick = { showMenu = false; newTab(isPrivate = true) })
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Star, "Bookmark this page", onClick = { showMenu = false; bookmarkCurrent() })
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.History, "History", onClick = { showMenu = false; showHistory = true })
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Bookmark, "Bookmarks", onClick = { showMenu = false; showBookmarks = true })
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Extension, "Extensions", subtitle = "Chrome MV3 engine", onClick = { showMenu = false; showExtensions = true })
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Menu, "Reader mode", onClick = {
-                            showMenu = false
-                            setStartPage(false)
-                            activeWebView()?.let { wv ->
-                                ReaderMode.enable(wv) { html ->
-                                    if (html != null) wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-                                }
-                            }
-                        })
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Search, "Find in page", onClick = { showMenu = false; showFind = true })
-                        com.ferris.browser.ui.aero.AeroRow(
-                            icon = Icons.Filled.Download,
-                            title = "Downloads",
-                            subtitle = if (downloadsState.isEmpty()) "Nothing downloaded yet" else "${downloadsState.size} files",
-                            onClick = { showMenu = false; refreshDownloads(); showDownloads = true },
-                        )
-                        com.ferris.browser.ui.aero.AeroRow(
-                            icon = Icons.Filled.Bolt,
-                            title = "Command palette",
-                            subtitle = "Ctrl+K · tabs, actions, search",
-                            onClick = { showMenu = false; paletteQuery = ""; showPalette = true },
-                        )
-                        com.ferris.browser.ui.aero.AeroRow(
-                            icon = Icons.Filled.Tune,
-                            title = "Site settings",
-                            subtitle = currentHost().ifBlank { "no site" } +
-                                if (sitePrefs().isEmpty) "" else " · customised",
-                            onClick = { showMenu = false; showSiteSettings = true },
-                        )
-                        com.ferris.browser.ui.aero.AeroRow(
-                            icon = Icons.Filled.TouchApp,
-                            title = "Page actions",
-                            subtitle = "Open link, copy link, image actions",
-                            onClick = {
-                                showMenu = false
-                                val (link, image) = (activeWebView() as? com.ferris.browser.engine.RRFWebView)
-                                    ?.hitLinks() ?: (null to null)
-                                pageMenu = PageContextMenu(
-                                    activeTab?.url ?: "",
-                                    link,
-                                    image,
-                                    null,
-                                    activeTabId ?: 0L,
-                                )
-                            },
-                        )
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Share, "Share", onClick = {
-                            showMenu = false
-                            val i = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, activeTab?.url ?: "")
-                            }
-                            context.startActivity(Intent.createChooser(i, "Share"))
-                        })
-                        // Phone / desktop rendering switch
-                        com.ferris.browser.ui.aero.AeroRow(
-                            icon = if (settingsState.desktopUa) Icons.Filled.DesktopWindows else Icons.Filled.PhoneAndroid,
-                            title = if (settingsState.desktopUa) "Desktop mode" else "Phone mode",
-                            subtitle = if (settingsState.desktopUa)
-                                "Desktop user agent + full-width layout"
-                            else
-                                "Mobile layout, pages fit the screen",
-                            onClick = { setDesktopMode(!settingsState.desktopUa) },
-                            trailing = {
-                                Switch(
-                                    checked = settingsState.desktopUa,
-                                    onCheckedChange = { setDesktopMode(it) },
-                                )
-                            },
-                        )
-                        com.ferris.browser.ui.aero.AeroRow(
-                            Icons.Filled.Palette,
-                            "Themes",
-                            subtitle = themeDisplayName(settingsState.themeId),
-                            onClick = { showMenu = false; showThemes = true },
-                        )
-                        com.ferris.browser.ui.aero.AeroRow(Icons.Filled.Settings, "Settings", onClick = { showMenu = false; showSettings = true })
-                    },
-                )
-            }
+            MenuPanel(setStartPage)
 
 
             // ---- Command palette (Ctrl+K) ----
-            if (showPalette) {
-                val cmds = buildList {
-                    // actions
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "new-tab", "New tab", "Open the start page", Icons.Filled.Add, "open create",
-                    ) { setStartPage(true); newTab() })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "new-private", "New private tab", "No saved history", Icons.Filled.VisibilityOff, "incognito",
-                    ) { newTab(isPrivate = true) })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "new-group", "New tab group", "Named, coloured group", Icons.Filled.CreateNewFolder, "group tabs",
-                    ) {
-                        val g = createGroup()
-                        newTabInGroup(g.id)
-                    })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "toggle-desktop", if (settingsState.desktopUa) "Switch to phone mode" else "Switch to desktop mode",
-                        "Rendering mode for all tabs", Icons.Filled.DesktopWindows, "ua user agent",
-                    ) { setDesktopMode(!settingsState.desktopUa) })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "toggle-motion", if (settingsState.reduceMotion) "Enable motion" else "Reduce motion",
-                        "Page flip + parallax", Icons.Filled.Animation, "accessibility animation",
-                    ) { scope.launch { app.settings.setReduceMotion(!settingsState.reduceMotion) } })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "reader", "Reader mode", "Strip the page to text", Icons.Filled.Menu, "article reading",
-                    ) {
-                        setStartPage(false)
-                        activeWebView()?.let { wv ->
-                            ReaderMode.enable(wv) { html ->
-                                if (html != null) wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-                            }
-                        }
-                    })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "find", "Find in page", "Search the current text", Icons.Filled.Search, "ctrl+f",
-                    ) { showFind = true })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "reload", "Reload page", activeTab?.url ?: "", Icons.Filled.Refresh, "refresh",
-                    ) { activeWebView()?.reload() })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "bookmark", "Bookmark this page", activeTab?.title ?: "", Icons.Filled.Star, "save favorite",
-                    ) { bookmarkCurrent() })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "share", "Share page", activeTab?.url ?: "", Icons.Filled.Share, "send link",
-                    ) { activeTab?.url?.let { shareText(it) } })
-                    // panels
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "open-tabs", "Tabs & groups", "${tabs.size} open", Icons.Filled.Tab, "switcher",
-                    ) { showTabSwitcher = true })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "open-history", "History", "Recent pages", Icons.Filled.History, "past",
-                    ) { showHistory = true })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "open-bookmarks", "Bookmarks", "${bookmarksState.size} saved", Icons.Filled.Bookmark, "favorites",
-                    ) { showBookmarks = true })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "open-downloads", "Downloads", "${downloadsState.size} files", Icons.Filled.Download, "files",
-                    ) { refreshDownloads(); showDownloads = true })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "open-extensions", "Extensions", "MV3 manager", Icons.Filled.Extension, "addons chrome",
-                    ) { showExtensions = true })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "open-themes", "Themes", themeDisplayName(settingsState.themeId), Icons.Filled.Palette, "appearance skins",
-                    ) { showThemes = true })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "open-site", "Site settings", currentHost(), Icons.Filled.Tune, "per site permissions",
-                    ) { showSiteSettings = true })
-                    add(com.ferris.browser.ui.aero.AeroCommand(
-                        "open-settings", "Settings", "All preferences", Icons.Filled.Settings, "preferences options",
-                    ) { showSettings = true })
-                    // open tabs
-                    tabs.forEach { tab ->
-                        val grouped = groups.firstOrNull { it.id == tab.groupId }?.name
-                        add(com.ferris.browser.ui.aero.AeroCommand(
-                            id = "tab-" + tab.id,
-                            title = tab.title.ifBlank { tab.url },
-                            subtitle = buildString {
-                                if (grouped != null) append(grouped).append(" · ")
-                                append(tab.url.removePrefix("https://").removePrefix("http://"))
-                            },
-                            icon = if (tab.isPrivate) Icons.Filled.VisibilityOff else Icons.Filled.Tab,
-                            keywords = "switch tab",
-                            tint = groups.firstOrNull { it.id == tab.groupId }
-                                ?.let { com.ferris.browser.ui.aero.groupColor(it.colorIndex) },
-                        ) { switchTab(tab.id) })
-                    }
-                }
-                com.ferris.browser.ui.aero.AeroCommandPalette(
-                    commands = cmds,
-                    initialQuery = paletteQuery,
-                    onDismiss = { showPalette = false },
-                    onSearchWeb = { q -> navigate(q) },
-                )
-            }
+            PalettePanel(setStartPage)
 
             // ---- Per-site controls ----
-            if (showSiteSettings) {
-                val host = currentHost()
-                // read the version so the sheet recomposes after every toggle
-                @Suppress("UNUSED_EXPRESSION") sitePrefsVersion
-                val prefs = siteSettings.forHost(host)
-                com.ferris.browser.ui.aero.AeroSheet(
-                    title = host.ifBlank { "No site" },
-                    subtitle = if (prefs.isEmpty) "Using the global defaults" else "Custom settings for this site",
-                    onDismiss = { showSiteSettings = false },
-                    content = {
-                        if (host.isBlank()) {
-                            Text(
-                                "Open a website first — per-site settings only apply to real hosts.",
-                                color = p.textSecondary,
-                                fontSize = 12.5.sp,
-                                modifier = Modifier.padding(8.dp),
-                            )
-                        } else {
-                            SiteToggle(
-                                "JavaScript",
-                                prefs.jsEnabled ?: settingsState.jsEnabled,
-                                overridden = prefs.jsEnabled != null,
-                                onChange = { on -> updateSitePrefs { it.copy(jsEnabled = on) } },
-                            )
-                            SiteToggle(
-                                "Desktop mode",
-                                prefs.desktopUa ?: settingsState.desktopUa,
-                                overridden = prefs.desktopUa != null,
-                                onChange = { on -> updateSitePrefs { it.copy(desktopUa = on) } },
-                            )
-                            SiteToggle(
-                                "Block ads & trackers",
-                                prefs.blockerOff != true,
-                                overridden = prefs.blockerOff != null,
-                                onChange = { on -> updateSitePrefs { it.copy(blockerOff = if (on) null else true) } },
-                            )
-                            SiteToggle(
-                                "HTTPS only",
-                                prefs.httpsOnly ?: settingsState.httpsFirst,
-                                overridden = prefs.httpsOnly != null,
-                                onChange = { on -> updateSitePrefs { it.copy(httpsOnly = on) } },
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            com.ferris.browser.ui.aero.AeroRow(
-                                icon = Icons.Filled.Cookie,
-                                title = "Clear cookies for this site",
-                                subtitle = "Expires every cookie $host stored",
-                                onClick = { clearSiteData() },
-                            )
-                            com.ferris.browser.ui.aero.AeroRow(
-                                icon = Icons.Filled.RestartAlt,
-                                title = "Reset to global defaults",
-                                subtitle = "Removes all overrides for $host",
-                                onClick = {
-                                    siteSettings.clear(host)
-                                    sitePrefsVersion++
-                                    activeWebView()?.let { wv -> applySiteSettings(wv, activeTab?.url ?: "") }
-                                    activeWebView()?.reload()
-                                },
-                            )
-                            if (siteSettings.hosts().size > 1) {
-                                Text(
-                                    "${siteSettings.hosts().size} sites have custom settings",
-                                    color = p.textSecondary,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(start = 8.dp, top = 6.dp),
-                                )
-                            }
-                        }
-                    },
-                )
-            }
+            SiteSettingsPanel()
 
             // ---- Downloads ----
-            if (showDownloads) {
-                com.ferris.browser.ui.aero.AeroSheet(
-                    title = "Downloads",
-                    subtitle = if (downloadsState.isEmpty()) "Nothing yet" else "${downloadsState.size} files",
-                    onDismiss = { showDownloads = false },
-                    content = {
-                        if (downloadsState.isEmpty()) {
-                            Text(
-                                "Files you download from pages land here, with live progress. " +
-                                    "They are saved to the system Downloads folder.",
-                                color = p.textSecondary,
-                                fontSize = 12.5.sp,
-                                modifier = Modifier.padding(8.dp),
-                            )
-                        } else {
-                            Column(Modifier.heightIn(max = 420.dp)) {
-                                androidx.compose.foundation.lazy.LazyColumn {
-                                    items(downloadsState, key = { it.id }) { rec ->
-                                        val info = com.ferris.browser.engine.DownloadStore.info(context, rec.id)
-                                        val done = info?.done == true
-                                        val failed = info?.failed == true
-                                        Column {
-                                            com.ferris.browser.ui.aero.AeroRow(
-                                                icon = if (done) Icons.Filled.InsertDriveFile else Icons.Filled.Download,
-                                                title = rec.fileName,
-                                                subtitle = buildString {
-                                                    append(info?.status ?: "Gone")
-                                                    info?.total?.takeIf { it > 0 }?.let {
-                                                        append(" · ")
-                                                        append(com.ferris.browser.engine.DownloadStore.humanSize(it))
-                                                    }
-                                                    append(" · ")
-                                                    append(
-                                                        android.text.format.DateFormat.format(
-                                                            "MMM d, HH:mm",
-                                                            rec.startedAt,
-                                                        ),
-                                                    )
-                                                },
-                                                onClick = {
-                                                    if (done) {
-                                                        val uri = com.ferris.browser.engine.DownloadStore
-                                                            .uriFor(context, rec.id)
-                                                        if (uri != null) {
-                                                            runCatching {
-                                                                context.startActivity(
-                                                                    Intent(Intent.ACTION_VIEW).apply {
-                                                                        setDataAndType(uri, rec.mime.ifBlank { "*/*" })
-                                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                                    },
-                                                                )
-                                                            }.onFailure {
-                                                                android.widget.Toast.makeText(
-                                                                    context,
-                                                                    "No app can open this file",
-                                                                    android.widget.Toast.LENGTH_SHORT,
-                                                                ).show()
-                                                            }
-                                                        }
-                                                    } else {
-                                                        shareText(rec.url)
-                                                    }
-                                                },
-                                                trailing = {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        IconButton(onClick = {
-                                                            shareText(rec.url)
-                                                        }) {
-                                                            Icon(Icons.Filled.Share, "Share link", tint = p.textSecondary)
-                                                        }
-                                                        IconButton(onClick = {
-                                                            com.ferris.browser.engine.DownloadStore
-                                                                .removeFromManager(context, rec.id)
-                                                            downloadStore.remove(rec.id)
-                                                            refreshDownloads()
-                                                        }) {
-                                                            Icon(Icons.Filled.Delete, "Remove", tint = p.textSecondary)
-                                                        }
-                                                    }
-                                                },
-                                            )
-                                            val progress = info?.progress ?: -1
-                                            if (!done && !failed && progress >= 0) {
-                                                LinearProgressIndicator(
-                                                    progress = progress / 100f,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(start = 44.dp, end = 16.dp, bottom = 8.dp)
-                                                        .height(3.dp),
-                                                    color = p.aqua,
-                                                )
-                                            }
-                                            if (failed) {
-                                                Text(
-                                                    "Download failed — tap the row to copy the link.",
-                                                    color = p.danger,
-                                                    fontSize = 11.sp,
-                                                    modifier = Modifier.padding(start = 44.dp, bottom = 8.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                )
-            }
+            DownloadsPanel()
 
             // ---- Page actions (long-press menu + chrome.contextMenus) ----
             pageMenu?.let { menu ->
@@ -1926,335 +1499,9 @@ class MainActivity : ComponentActivity() {
             }
 
             // ---- Themes (its own section, not buried in Settings) ----
-            if (showThemes) {
-                com.ferris.browser.ui.aero.AeroSheet(
-                    title = "Themes",
-                    subtitle = "13 skins \u00b7 each with its own light + dark variant",
-                    onDismiss = { showThemes = false },
-                    content = {
-                        com.ferris.browser.ui.aero.AeroThemePicker(
-                            currentId = settingsState.themeId,
-                            onPick = { id -> scope.launch { app.settings.setTheme(id) } },
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        com.ferris.browser.ui.aero.AeroSectionTitle("Accent colour")
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            com.ferris.browser.ui.theme.accentPresets.forEach { (name, color) ->
-                                val selected = settingsState.accentSeed == name
-                                Box(
-                                    Modifier
-                                        .size(30.dp)
-                                        .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(color)
-                                        .border(
-                                            width = if (selected) 3.dp else 1.dp,
-                                            color = if (selected) p.textPrimary else Color.White.copy(alpha = 0.5f),
-                                            shape = androidx.compose.foundation.shape.CircleShape,
-                                        )
-                                        .clickable {
-                                            scope.launch { app.settings.setAccent(name) }
-                                        },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            if (settingsState.accentSeed == "ferris") {
-                                "Using the theme's own accents"
-                            } else {
-                                "Custom accent: ${settingsState.accentSeed}"
-                            },
-                            color = p.textSecondary,
-                            fontSize = 11.sp,
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        com.ferris.browser.ui.aero.AeroSectionTitle("Appearance")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("system", "light", "dark").forEach { mode ->
-                                com.ferris.browser.ui.aero.AeroPill(
-                                    text = mode,
-                                    filled = mode == settingsState.darkMode,
-                                    onClick = { scope.launch { app.settings.setDarkMode(mode) } },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            "Applying a theme re-skins the whole app instantly - backdrop, glass, chrome and accents.",
-                            color = p.textSecondary,
-                            fontSize = 11.sp,
-                        )
-                    },
-                )
-            }
+            ThemesPanel()
             // ---- Extensions ----
-            if (showExtensions) {
-                com.ferris.browser.ui.aero.AeroSheet(
-                    title = "Extensions",
-                    subtitle = "MV3 · ${app.requestBlocker.rules} DNR rules · " +
-                        "${app.requestBlocker.blocked} blocked",
-                    onDismiss = { showExtensions = false },
-                    content = {
-                        com.ferris.browser.ui.aero.AeroPill(
-                            "Install .zip / .crx file",
-                            icon = Icons.Filled.Add,
-                            filled = true,
-                            onClick = {
-                                extPicker.launch(
-                                    arrayOf(
-                                        "application/zip",
-                                        "application/x-zip-compressed",
-                                        "application/x-chrome-extension",
-                                        "application/octet-stream",
-                                    )
-                                )
-                            },
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        com.ferris.browser.ui.aero.AeroPill(
-                            "Install from Chrome Web Store",
-                            icon = Icons.Filled.Public,
-                            onClick = {
-                                showStoreInput = !showStoreInput
-                                // Prefill when the user is looking at a store page.
-                                if (showStoreInput && storeInput.isBlank()) {
-                                    val u = activeTab?.url ?: ""
-                                    if (u.contains("chromewebstore.google.com/detail") ||
-                                        u.contains("chrome.google.com/webstore")
-                                    ) storeInput = u
-                                }
-                            },
-                        )
-                        if (showStoreInput) {
-                            Spacer(Modifier.height(8.dp))
-                            com.ferris.browser.ui.aero.GlassCard(Modifier.fillMaxWidth()) {
-                                androidx.compose.foundation.text.BasicTextField(
-                                    value = storeInput,
-                                    onValueChange = { storeInput = it },
-                                    singleLine = true,
-                                    textStyle = androidx.compose.ui.text.TextStyle(color = p.textPrimary, fontSize = 13.sp),
-                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(p.aqua),
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-                                    decorationBox = { inner ->
-                                        Box {
-                                            if (storeInput.isEmpty()) {
-                                                Text(
-                                                    "Paste a store link or a 32-char extension id",
-                                                    color = p.textSecondary,
-                                                    fontSize = 13.sp,
-                                                )
-                                            }
-                                            inner()
-                                        }
-                                    },
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                com.ferris.browser.ui.aero.AeroPill(
-                                    "Paste",
-                                    icon = Icons.Filled.ContentPaste,
-                                    onClick = {
-                                        val clip = clipboard.getText()?.text
-                                        if (!clip.isNullOrBlank()) storeInput = clip.trim()
-                                    },
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                com.ferris.browser.ui.aero.AeroPill(
-                                    if (storeBusy) "Installing…" else "Install",
-                                    icon = Icons.Filled.CloudDownload,
-                                    filled = true,
-                                    onClick = {
-                                      if (!storeBusy && storeInput.isNotBlank()) {
-                                        scope.launch {
-                                            storeBusy = true
-                                            try {
-                                                val installer = com.ferris.browser.engine.WebStoreInstaller(
-                                                    context, app.extensionEngine,
-                                                )
-                                                val res = installer.install(storeInput)
-                                                app.db.extensionDao().upsert(res.entity)
-                                                extensionsState = app.db.extensionDao().all()
-                                                workerHost?.sync(extensionsState)
-                                                storeInput = ""
-                                                showStoreInput = false
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    "Installed " + res.entity.name +
-                                                        (if (res.signatureVerified) " \u00b7 signature verified" else " \u00b7 id verified"),
-                                                    android.widget.Toast.LENGTH_LONG,
-                                                ).show()
-                                            } catch (e: Exception) {
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    "Install failed: " + (e.message ?: "unknown error"),
-                                                    android.widget.Toast.LENGTH_LONG,
-                                                ).show()
-                                            } finally {
-                                                storeBusy = false
-                                            }
-                                        }
-                                      }
-                                    },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Column(Modifier.heightIn(max = 380.dp)) {
-                            androidx.compose.foundation.lazy.LazyColumn {
-                                items(extensionsState, key = { it.id }) { ext ->
-                                    val perms = remember(ext.id) {
-                                        runCatching {
-                                            val m = org.json.JSONObject(ext.manifestJson)
-                                            val out = mutableListOf<String>()
-                                            m.optJSONArray("permissions")?.let { a ->
-                                                for (i in 0 until a.length()) out.add(a.optString(i))
-                                            }
-                                            m.optJSONArray("host_permissions")?.let { a ->
-                                                for (i in 0 until a.length()) out.add(a.optString(i))
-                                            }
-                                            out
-                                        }.getOrDefault(emptyList())
-                                    }
-                                    val hostAccess = perms.any { it == "<all_urls>" || it.startsWith("*://") }
-                                    val risky = perms.any {
-                                        it == "<all_urls>" || it == "webRequest" ||
-                                            it == "declarativeNetRequestWithHostAccess" || it == "debugger"
-                                    }
-                                    val rules = app.requestBlocker.dynamicRules(ext.id).size +
-                                        app.requestBlocker.sessionRules(ext.id).size
-                                    val siteCount = perms.count {
-                                        it.startsWith("http") || it.startsWith("*")
-                                    }
-                                    val siteLabel = if (hostAccess) "all sites" else "$siteCount sites"
-                                    Column {
-                                        com.ferris.browser.ui.aero.AeroRow(
-                                            icon = Icons.Filled.Extension,
-                                            title = ext.name,
-                                            subtitle = buildString {
-                                                append("v${ext.version} · ")
-                                                append(if (ext.enabled) "enabled" else "disabled")
-                                                if (ext.serviceWorkerPath.isNotBlank()) {
-                                                    append(" · sw")
-                                                    extBadges[ext.id]?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                                                }
-                                                if (rules > 0) append(" · $rules rules")
-                                            },
-                                            onClick = {
-                                                if (ext.popupPath.isNotEmpty()) popupExtension = ext
-                                            },
-                                            trailing = {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Switch(
-                                                        checked = ext.enabled,
-                                                        onCheckedChange = { enabled ->
-                                                            scope.launch {
-                                                                app.db.extensionDao().setEnabled(ext.id, enabled)
-                                                                extensionsState = app.db.extensionDao().all()
-                                                                workerHost?.sync(extensionsState)
-                                                                refreshContentScripts(extensionsState)
-                                                            }
-                                                        },
-                                                    )
-                                                    IconButton(onClick = {
-                                                        // stop + start the service worker for this extension
-                                                        workerHost?.sync(extensionsState.filter { it.id != ext.id })
-                                                        workerHost?.sync(extensionsState)
-                                                        app.requestBlocker.recompile()
-                                                        android.widget.Toast.makeText(
-                                                            context,
-                                                            "Restarted ${ext.name}",
-                                                            android.widget.Toast.LENGTH_SHORT,
-                                                        ).show()
-                                                    }) { Icon(Icons.Filled.Refresh, "Reload worker", tint = p.textSecondary) }
-                                                    IconButton(onClick = {
-                                                        scope.launch {
-                                                            app.db.extensionDao().delete(ext.id)
-                                                            try { File(ext.installDir).deleteRecursively() } catch (_: Exception) {}
-                                                            app.extensionStorage.drop(ext.id)
-                                                            app.requestBlocker.forget(ext.id)
-                                                            workerHost?.forgetExtension(ext.id)
-                                                            extensionsState = app.db.extensionDao().all()
-                                                            workerHost?.sync(extensionsState)
-                                                            refreshContentScripts(extensionsState)
-                                                        }
-                                                    }) { Icon(Icons.Filled.Delete, "Remove", tint = p.textSecondary) }
-                                                }
-                                            },
-                                        )
-                                        // Permission chips: what this extension may touch.
-                                        if (perms.isNotEmpty()) {
-                                            Row(
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = 44.dp, end = 8.dp, bottom = 8.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                if (risky) {
-                                                    com.ferris.browser.ui.aero.AeroPill(
-                                                        "⚠ full access",
-                                                        icon = Icons.Filled.Warning,
-                                                        filled = true,
-                                                        onClick = {},
-                                                    )
-                                                }
-                                                com.ferris.browser.ui.aero.AeroPill(
-                                                    siteLabel,
-                                                    icon = Icons.Filled.Public,
-                                                    filled = false,
-                                                    onClick = {},
-                                                )
-                                                perms.filter { !it.contains("://") && it != "<all_urls>" }
-                                                    .take(3)
-                                                    .forEach { perm ->
-                                                        com.ferris.browser.ui.aero.AeroPill(
-                                                            perm,
-                                                            icon = Icons.Filled.Key,
-                                                            filled = false,
-                                                            onClick = {},
-                                                        )
-                                                    }
-                                            }
-                                            Text(
-                                                text = ext.id,
-                                                color = p.textSecondary.copy(alpha = 0.7f),
-                                                fontSize = 10.sp,
-                                                modifier = Modifier.padding(start = 44.dp, bottom = 8.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                if (extensionsState.isNotEmpty() && extLogs.isNotEmpty()) {
-                                    item {
-                                        Text(
-                                            extLogs.entries.last().let { (id, msg) ->
-                                                val name = extensionsState.firstOrNull { it.id == id }?.name ?: id
-                                                "sw: $name — $msg"
-                                            },
-                                            color = p.textSecondary,
-                                            fontSize = 11.sp,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                        )
-                                    }
-                                }
-                                if (extensionsState.isEmpty()) {
-                                    item {
-                                        Text(
-                                            "No extensions yet. Zip one of the samples from /extensions and import it here.",
-                                            color = p.textSecondary,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.padding(8.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    },
-                )
-            }
+            ExtensionsPanel(extPicker)
 
             // ---- Extension popup ----
             popupExtension?.let { ext ->
@@ -2353,203 +1600,18 @@ class MainActivity : ComponentActivity() {
             }
 
             // ---- History ----
-            if (showHistory) {
-                com.ferris.browser.ui.aero.AeroSheet(
-                    title = "History",
-                    subtitle = "${historyState.size} entries",
-                    onDismiss = { showHistory = false },
-                    content = {
-                        Column(Modifier.heightIn(max = 420.dp)) {
-                            androidx.compose.foundation.lazy.LazyColumn {
-                                items(historyState, key = { it.url }) { h ->
-                                    com.ferris.browser.ui.aero.AeroRow(
-                                        icon = Icons.Filled.History,
-                                        title = h.title.ifBlank { h.url },
-                                        subtitle = h.url,
-                                        onClick = { showHistory = false; setStartPage(false); navigate(h.url) },
-                                        trailing = {
-                                            IconButton(onClick = {
-                                                scope.launch {
-                                                    app.db.historyDao().delete(h.url)
-                                                    historyState = app.db.historyDao().recent(100)
-                                                }
-                                            }) { Icon(Icons.Filled.Delete, "Delete", tint = p.textSecondary) }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        com.ferris.browser.ui.aero.AeroPill("Clear all", onClick = {
-                            scope.launch {
-                                app.db.historyDao().clearAll()
-                                historyState = emptyList()
-                            }
-                        })
-                    },
-                )
-            }
+            HistoryPanel(setStartPage)
 
             // ---- Bookmarks ----
-            if (showBookmarks) {
-                com.ferris.browser.ui.aero.AeroSheet(
-                    title = "Bookmarks",
-                    subtitle = "${bookmarksState.size} saved",
-                    onDismiss = { showBookmarks = false },
-                    content = {
-                        Column(Modifier.heightIn(max = 420.dp)) {
-                            androidx.compose.foundation.lazy.LazyColumn {
-                                items(bookmarksState, key = { it.id }) { b ->
-                                    com.ferris.browser.ui.aero.AeroRow(
-                                        icon = Icons.Filled.Star,
-                                        title = b.title.ifBlank { b.url },
-                                        subtitle = b.url,
-                                        onClick = { showBookmarks = false; setStartPage(false); navigate(b.url) },
-                                        trailing = {
-                                            IconButton(onClick = {
-                                                scope.launch {
-                                                    app.db.bookmarkDao().delete(b.id)
-                                                    bookmarksState = app.db.bookmarkDao().all()
-                                                }
-                                            }) { Icon(Icons.Filled.Delete, "Delete", tint = p.textSecondary) }
-                                        },
-                                    )
-                                }
-                                if (bookmarksState.isEmpty()) {
-                                    item { Text("No bookmarks yet — tap ☆ from the menu.", color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(8.dp)) }
-                                }
-                            }
-                        }
-                    },
-                )
-            }
+            BookmarksPanel(setStartPage)
 
             // ---- Settings ----
-            if (showSettings) {
-                com.ferris.browser.ui.aero.AeroSheet(
-                    title = "Settings",
-                    subtitle = "Engine, privacy and appearance",
-                    onDismiss = { showSettings = false },
-                    content = {
-                        Column(Modifier.heightIn(max = 520.dp)) {
-                            androidx.compose.foundation.lazy.LazyColumn {
-                                item {
-                                    com.ferris.browser.ui.aero.AeroSectionTitle("Search")
-                                    var tpl by remember { mutableStateOf(settingsState.searchTemplate) }
-                                    BasicTextField(
-                                        value = tpl,
-                                        onValueChange = { tpl = it },
-                                        singleLine = true,
-                                        textStyle = androidx.compose.ui.text.TextStyle(color = p.textPrimary, fontSize = 13.sp),
-                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(p.aqua),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                                            .background(Color.White.copy(alpha = if (p.isDark) 0.10f else 0.55f))
-                                            .padding(12.dp),
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    var home by remember { mutableStateOf(settingsState.homepage) }
-                                    BasicTextField(
-                                        value = home,
-                                        onValueChange = { home = it },
-                                        singleLine = true,
-                                        textStyle = androidx.compose.ui.text.TextStyle(color = p.textPrimary, fontSize = 13.sp),
-                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(p.aqua),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                                            .background(Color.White.copy(alpha = if (p.isDark) 0.10f else 0.55f))
-                                            .padding(12.dp),
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    com.ferris.browser.ui.aero.AeroPill("Save", filled = true, onClick = {
-                                        scope.launch {
-                                            app.settings.setSearchTemplate(tpl)
-                                            app.settings.setHomepage(home)
-                                        }
-                                    })
-                                    Spacer(Modifier.height(14.dp))
-                                    com.ferris.browser.ui.aero.AeroSectionTitle("Privacy & engine")
-                                }
-                                item {
-                                    SettingSwitch("JavaScript", settingsState.jsEnabled) { scope.launch { app.settings.setJsEnabled(it) } }
-                                    SettingSwitch("Desktop user-agent", settingsState.desktopUa) { scope.launch { app.settings.setDesktopUa(it) } }
-                                    SettingSwitch("Ad & tracker blocker (Rust)", settingsState.blockerEnabled) { scope.launch { app.settings.setBlocker(it) } }
-                                    SettingSwitch("Cosmetic ad hiding", settingsState.cosmeticHiding) { scope.launch { app.settings.setCosmetic(it) } }
-                                    SettingSwitch("HTTPS-First upgrade", settingsState.httpsFirst) { scope.launch { app.settings.setHttpsFirst(it) } }
-                                    SettingSwitch("Extension injection", settingsState.extensionInjection) { scope.launch { app.settings.setExtensionInjection(it) } }
-                                    SettingSwitch("Clear history on exit", settingsState.clearHistoryOnExit) { scope.launch { app.settings.setClearOnExit(it) } }
-                                }
-                                item {
-                                    Spacer(Modifier.height(16.dp))
-                                    // Themes now have their own section (menu -> Themes).
-                                    com.ferris.browser.ui.aero.AeroRow(
-                                        Icons.Filled.Palette,
-                                        "Themes",
-                                        subtitle = themeDisplayName(settingsState.themeId) + " · 13 skins",
-                                        onClick = { showSettings = false; showThemes = true },
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    SettingSwitch("Restore tabs on startup", settingsState.restoreTabs) {
-                                        scope.launch { app.settings.setRestoreTabs(it) }
-                                    }
-                                    SettingSwitch("Match icon to theme", settingsState.iconFollowsTheme) {
-                                        scope.launch { app.settings.setIconFollowsTheme(it) }
-                                    }
-                                    SettingSwitch("Reduce motion", settingsState.reduceMotion) {
-                                        scope.launch { app.settings.setReduceMotion(it) }
-                                    }
-                                    SettingSwitch("EasyList ad blocking", settingsState.easylistEnabled) {
-                                        scope.launch { app.settings.setEasylist(it) }
-                                        applyFilterListSetting(it)
-                                        activeWebView()?.reload()
-                                    }
-                                    com.ferris.browser.ui.aero.AeroRow(
-                                        icon = if (filterBusy) Icons.Filled.HourglassEmpty else Icons.Filled.Sync,
-                                        title = if (filterBusy) "Updating filter lists…" else "Update filter lists",
-                                        subtitle = buildString {
-                                            append(filterStatus.networkRules)
-                                            append(" network · ")
-                                            append(filterStatus.cosmeticRules)
-                                            append(" cosmetic · ")
-                                            append(
-                                                if (filterStatus.source == com.ferris.browser.engine.FilterSource.DOWNLOADED) {
-                                                    "downloaded"
-                                                } else {
-                                                    "built-in"
-                                                },
-                                            )
-                                            if (filterStatus.updatedAt > 0) {
-                                                append(" · ")
-                                                append(
-                                                    android.text.format.DateFormat.format(
-                                                        "MMM d",
-                                                        filterStatus.updatedAt,
-                                                    ),
-                                                )
-                                            }
-                                        },
-                                        onClick = { updateFilterLists() },
-                                    )
-                                    SettingSwitch("Desktop mode", settingsState.desktopUa) { setDesktopMode(it) }
-                                    Spacer(Modifier.height(14.dp))
-                                    Text(
-                                        "Rust core: v" + (try { FerrisNative.nativeVersion() } catch (_: Exception) { "dev (no .so)" }),
-                                        color = p.textSecondary,
-                                        fontSize = 11.sp,
-                                    )
-                                }
-                            }
-                        }
-                    },
-                )
-            }
+            SettingsPanel()
         }
     }
 
     @Composable
-    private fun SiteToggle(
+    internal fun SiteToggle(
         label: String,
         value: Boolean,
         overridden: Boolean,
@@ -2575,7 +1637,7 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun SettingSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    internal fun SettingSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
         val p = com.ferris.browser.ui.aero.LocalAero.current
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), color = p.textPrimary, fontSize = 13.sp)
