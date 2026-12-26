@@ -215,8 +215,91 @@
       return cb2promise(req('tabs.sendMessage', { tabId: tabId === undefined ? -1 : tabId, data: message }, 15000), cb);
     },
     create: function (props, cb) { return cb2promise(req('tabs.create', { url: (props && props.url) || 'about:blank' }), cb); },
-    update: function (tabId, props, cb) { return cb2promise(req('tabs.update', { tabId: tabId, url: (props && props.url) || '' }), cb); },
-    reload: function () {}, remove: function () {}, captureVisibleTab: function () {},
+    update: function (tabId, props, cb) {
+      if (typeof tabId === 'object' && tabId) { cb = props; props = tabId; tabId = -1; }
+      props = props || {};
+      return cb2promise(req('tabs.update', {
+        tabId: tabId === undefined ? -1 : tabId,
+        url: props.url || '',
+        active: !!props.active,
+      }), cb);
+    },
+    reload: function (tabId, props, cb) {
+      if (typeof tabId === 'function') { cb = tabId; tabId = -1; props = {}; }
+      if (typeof tabId === 'object' && tabId) { cb = props; props = tabId; tabId = -1; }
+      return cb2promise(req('tabs.reload', {
+        tabId: tabId === undefined ? -1 : tabId,
+        bypassCache: !!(props && props.bypassCache),
+      }), cb);
+    },
+    remove: function (tabIds, cb) {
+      var ids = Array.isArray(tabIds) ? tabIds : [tabIds];
+      return cb2promise(req('tabs.remove', { tabIds: ids }), cb);
+    },
+    duplicate: function (tabId, cb) { return cb2promise(req('tabs.duplicate', { tabId: tabId }), cb); },
+    captureVisibleTab: function () {},
+  };
+
+  // ----------------------------------------------------------- contextMenus
+  var onContextMenuClicked = new Event();
+  var menuSeq = 0;
+  var contextMenus = {
+    onClicked: onContextMenuClicked,
+    ACTION_MENU_TOP_LEVEL_LIMIT: 6,
+    create: function (props, cb) {
+      props = props || {};
+      var id = props.id !== undefined ? String(props.id) : ('rrf-' + (++menuSeq));
+      var contexts = props.contexts
+        ? (Array.isArray(props.contexts) ? props.contexts : [props.contexts])
+        : ['page'];
+      req('contextMenus.create', {
+        id: id,
+        title: props.title || '',
+        contexts: contexts,
+        parentId: props.parentId !== undefined ? String(props.parentId) : '',
+        type: props.type || 'normal',
+        enabled: props.enabled !== false,
+        documentUrlPatterns: props.documentUrlPatterns || [],
+      });
+      return cb2promise(Promise.resolve(id), cb);
+    },
+    update: function (id, props, cb) {
+      req('contextMenus.update', { id: String(id), changes: props || {} });
+      return cb2promise(Promise.resolve(), cb);
+    },
+    remove: function (id, cb) { req('contextMenus.remove', { id: String(id) }); return cb2promise(Promise.resolve(), cb); },
+    removeAll: function (cb) { req('contextMenus.removeAll', {}); return cb2promise(Promise.resolve(), cb); },
+  };
+
+  // ------------------------------------------------------------ webNavigation
+  var navEvents = {
+    onBeforeNavigate: new Event(),
+    onCommitted: new Event(),
+    onDOMContentLoaded: new Event(),
+    onCompleted: new Event(),
+    onErrorOccurred: new Event(),
+    onHistoryStateUpdated: new Event(),
+  };
+  var webNavigation = {
+    onBeforeNavigate: navEvents.onBeforeNavigate,
+    onCommitted: navEvents.onCommitted,
+    onDOMContentLoaded: navEvents.onDOMContentLoaded,
+    onCompleted: navEvents.onCompleted,
+    onErrorOccurred: navEvents.onErrorOccurred,
+    onHistoryStateUpdated: navEvents.onHistoryStateUpdated,
+    getFrame: function (details, cb) {
+      return cb2promise(req('tabs.query', { query: {} }).then(function (list) {
+        var t = (list || [])[0] || null;
+        if (!t) return null;
+        return { url: t.url, tabId: t.id, frameId: 0, parentFrameId: -1 };
+      }), cb);
+    },
+    getAllFrames: function (details, cb) {
+      return cb2promise(req('tabs.query', { query: {} }).then(function (list) {
+        var t = (list || [])[0];
+        return t ? [{ url: t.url, tabId: t.id, frameId: 0, parentFrameId: -1 }] : [];
+      }), cb);
+    },
   };
 
   // ----------------------------------------------------------------- alarms
@@ -299,7 +382,8 @@
     create: function (idOrOpts, opts, cb) { req('log', { message: 'notifications.create (stub)' }); return cb2promise(Promise.resolve('n1'), typeof opts === 'function' ? opts : cb); },
     onClicked: new Event(), clear: function () {},
   };
-  chrome.contextMenus = { create: function () {}, onClicked: new Event(), removeAll: function () {} };
+  chrome.contextMenus = contextMenus;
+  chrome.webNavigation = webNavigation;
   window.chrome = chrome;
   window.browser = chrome;
   window.self.chrome = chrome;
@@ -348,6 +432,20 @@
   window.__rrfWorkerTabUpdated = function (json) {
     var t = parse(json, null);
     if (t) onTabUpdated.dispatch(t.id, { url: t.url, status: 'complete' }, t);
+  };
+
+  window.__rrfWorkerContextMenu = function (json) {
+    var info = parse(json, null);
+    if (!info) return;
+    if (info.menuItemId === undefined && info.id !== undefined) info.menuItemId = info.id;
+    onContextMenuClicked.dispatch(info, info.tab ? { id: extId, tab: info.tab, url: info.pageUrl } : { id: extId });
+  };
+
+  window.__rrfWorkerWebNav = function (kind, json) {
+    var details = parse(json, null);
+    if (!details) return;
+    var ev = navEvents[kind];
+    if (ev) ev.dispatch(details);
   };
 
   window.__rrfWorkerTabActivated = function (json) {

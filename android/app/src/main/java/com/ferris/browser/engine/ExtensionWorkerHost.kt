@@ -24,6 +24,17 @@ import java.net.URLDecoder
 /** Minimal tab description handed to extensions (chrome.tabs.Tab subset). */
 data class TabInfo(val id: Long, val url: String, val title: String, val active: Boolean)
 
+/** One `chrome.contextMenus.create` entry, surfaced in the browser's page menu. */
+data class ContextMenuItem(
+    val key: String,          // "<extId>|<menuItemId>"
+    val menuItemId: String,
+    val extId: String,
+    val title: String,
+    val contexts: List<String>,
+    val parentId: String,
+    val enabled: Boolean,
+)
+
 /**
  * MV3 `background.service_worker` runtime.
  *
@@ -57,6 +68,7 @@ class ExtensionWorkerHost(
     private var container: android.widget.FrameLayout? = null
     private val pending = HashMap<String, (String?) -> Unit>()
     private val alarms = HashMap<String, Runnable>()
+    private val contextMenus = LinkedHashMap<String, ContextMenuItem>()
     private var seq = 0
 
     /** Supplied by the activity. */
@@ -67,6 +79,10 @@ class ExtensionWorkerHost(
     var tabOpener: ((url: String) -> Unit)? = null
     var tabNavigator: ((tabId: Long, url: String) -> Unit)? = null
     var codeInjector: ((tabId: Long, code: String) -> Unit)? = null
+    var tabCloser: ((Long) -> Unit)? = null
+    var tabReloader: ((Long, Boolean) -> Unit)? = null
+    var tabDuplicator: ((Long) -> Unit)? = null
+    var tabActivator: ((Long) -> Unit)? = null
     var onLog: ((String, String) -> Unit)? = null
 
     // ------------------------------------------------------------------ setup
@@ -231,9 +247,76 @@ class ExtensionWorkerHost(
 
                 "tabs.update" -> {
                     val tabId = p.optLong("tabId", -1L)
+                    val target = if (tabId < 0) tabsProvider().firstOrNull { it.active }?.id ?: -1L else tabId
                     val url = p.optString("url")
-                    if (url.isNotBlank()) tabNavigator?.invoke(tabId, url)
+                    if (url.isNotBlank() && target > 0) tabNavigator?.invoke(target, url)
+                    if (p.optBoolean("active", false) && target > 0) tabActivator?.invoke(target)
                     wv.evaluateJavascript(resolveJs(p.optString("id"), "{}"), null)
+                }
+
+                "tabs.remove" -> {
+                    val ids = p.optJSONArray("tabIds")
+                    if (ids != null) {
+                        for (i in 0 until ids.length()) tabCloser?.invoke(ids.getLong(i))
+                    }
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
+                "tabs.reload" -> {
+                    val tabId = p.optLong("tabId", -1L)
+                    val target = if (tabId < 0) tabsProvider().firstOrNull { it.active }?.id ?: -1L else tabId
+                    if (target > 0) tabReloader?.invoke(target, p.optBoolean("bypassCache", false))
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "{}"), null)
+                }
+
+                "tabs.duplicate" -> {
+                    val tabId = p.optLong("tabId", -1L)
+                    if (tabId > 0) tabDuplicator?.invoke(tabId)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "{}"), null)
+                }
+
+                "contextMenus.create" -> {
+                    val menuId = p.optString("id")
+                    if (menuId.isNotEmpty()) {
+                        val contexts = ArrayList<String>()
+                        p.optJSONArray("contexts")?.let { a ->
+                            for (i in 0 until a.length()) contexts.add(a.optString(i))
+                        }
+                        val item = ContextMenuItem(
+                            key = "$extId|$menuId",
+                            menuItemId = menuId,
+                            extId = extId,
+                            title = p.optString("title").ifBlank { menuId },
+                            contexts = contexts.ifEmpty { listOf("page") },
+                            parentId = p.optString("parentId"),
+                            enabled = p.optBoolean("enabled", true),
+                        )
+                        contextMenus[item.key] = item
+                        onLog?.invoke(extId, "contextMenus.create ${item.title}")
+                    }
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
+                "contextMenus.update" -> {
+                    val item = contextMenus["$extId|${p.optString("id")}"]
+                    val changes = p.optJSONObject("changes")
+                    if (item != null && changes != null) {
+                        contextMenus[item.key] = item.copy(
+                            title = changes.optString("title", item.title),
+                            enabled = changes.optBoolean("enabled", item.enabled),
+                        )
+                    }
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
+                "contextMenus.remove" -> {
+                    contextMenus.remove("$extId|${p.optString("id")}")
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
+                "contextMenus.removeAll" -> {
+                    contextMenus.keys.filter { it.startsWith("$extId|") }.forEach { contextMenus.remove(it) }
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
                 }
 
                 "scripting.executeScript" -> {
@@ -310,6 +393,50 @@ class ExtensionWorkerHost(
         handler.post {
             workers.values.forEach { wv ->
                 wv.evaluateJavascript("window.$fn && window.$fn(${JSONObject.quote(json)});", null)
+            }
+        }
+    }
+
+    // ----------------------------------------------------- context menus / nav
+    /** Items an extension registered for this hit-test context (page/link/image/selection). */
+    fun menuItemsFor(contexts: Set<String>): List<ContextMenuItem> =
+        contextMenus.values.filter { item ->
+            item.enabled && item.parentId.isBlank() &&
+                item.contexts.any { it == "all" || it in contexts }
+        }
+
+    /** Dispatch `chrome.contextMenus.onClicked` to the extension that created the item. */
+    fun fireContextMenuClick(item: ContextMenuItem, info: JSONObject) {
+        val wv = workers[item.extId] ?: return
+        val payload = JSONObject(info.toString()).apply { put("menuItemId", item.menuItemId) }
+        handler.post {
+            wv.evaluateJavascript(
+                "window.__rrfWorkerContextMenu && window.__rrfWorkerContextMenu(${JSONObject.quote(payload.toString())});",
+                null,
+            )
+        }
+    }
+
+    /** chrome.webNavigation events: onBeforeNavigate / onCommitted / onDOMContentLoaded / onCompleted. */
+    fun notifyNavigation(kind: String, tabId: Long, url: String) {
+        val details = JSONObject().apply {
+            put("tabId", tabId)
+            put("url", url)
+            put("frameId", 0)
+            put("parentFrameId", -1)
+            put("timeStamp", System.currentTimeMillis())
+            if (kind == "onCommitted") {
+                put("transitionType", "link")
+                put("transitionQualifiers", JSONArray())
+            }
+        }
+        handler.post {
+            workers.values.forEach { wv ->
+                wv.evaluateJavascript(
+                    "window.__rrfWorkerWebNav && window.__rrfWorkerWebNav(" +
+                        "${JSONObject.quote(kind)}, ${JSONObject.quote(details.toString())});",
+                    null,
+                )
             }
         }
     }

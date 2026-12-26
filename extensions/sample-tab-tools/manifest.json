@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Tab Tools",
+  "version": "1.0.0",
+  "description": "Context-menu actions for links and pages, tab reload/duplicate/close, and a navigation counter driven by webNavigation.",
+  "permissions": ["contextMenus", "tabs", "webNavigation", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Tab Tools", "default_popup": "popup.html" }
+}

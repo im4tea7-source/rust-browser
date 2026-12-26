@@ -585,6 +585,35 @@
     </div>
   </div>
 
+<h1 style="margin-top:46px">🖱️ v1.9.0 — context menus, tab actions, webNavigation</h1>
+<p class="sub">Long-press a link or the page: built-in actions plus every menu item the installed extensions registered.</p>
+<div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">
+<pre style="margin:0; color:#bfe6ff; font:12.5px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">
+long-press link ──▶ Page actions
+   ├─ Open link in new tab        (built-in)
+   ├─ Copy link / Share link      (built-in)
+   └─ From extensions
+        ├─ Open link in new tab   chrome.contextMenus ctx=["link"]
+        └─ Search this link       chrome.contextMenus ctx=["link"]
+────────────────────────────────────────────────────────────
+WebViewClient ──▶ onBeforeNavigate ─▶ onCommitted ─▶ onDOMContentLoaded ─▶ onCompleted
+</pre>
+</div>
+<div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+  <div class="tcard" style="background:linear-gradient(180deg,#16304A,#0A1622); color:#E9F6FF">
+    <div class="tname">contextMenus</div><div class="t3d">create · update · removeAll</div><div class="tsub" style="color:#A9D6EC">onClicked carries linkUrl, srcUrl, pageUrl, tab</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#16304A,#0A1622); color:#E9F6FF">
+    <div class="tname">tabs</div><div class="t3d">remove · reload · duplicate</div><div class="tsub" style="color:#A9D6EC">update({url, active}) activates a tab</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#16304A,#0A1622); color:#E9F6FF">
+    <div class="tname">webNavigation</div><div class="t3d">4 lifecycle events</div><div class="tsub" style="color:#A9D6EC">fired from WebViewClient callbacks</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#16304A,#0A1622); color:#E9F6FF">
+    <div class="tname">Tab Tools</div><div class="t3d">new sample extension</div><div class="tsub" style="color:#A9D6EC">5 menus + nav counter badge</div>
+  </div>
+</div>
+<p class="sub" style="margin-top:14px">Shim tests grew to <b>24 assertions</b> (menu payloads, tab-op normalisation, all four webNavigation events), run in CI before every build.</p>
 <h1 style="margin-top:46px">🧩 v1.8.0 — tabs, phone/desktop mode, themes, popups</h1>
 <div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
   <div class="tcard" style="background:linear-gradient(180deg,#1B3A52,#0A1A26); color:#E8F6FF">

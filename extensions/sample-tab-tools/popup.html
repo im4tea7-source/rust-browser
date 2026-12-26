@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin:0; padding:14px; width:250px; font:13px/1.45 system-ui,sans-serif; color:#0d2330;
+         background:linear-gradient(180deg,#f4fbff,#cfeaff); }
+  h1 { font-size:14px; margin:0 0 2px; }
+  .sub { font-size:11px; color:#4a7b93; margin-bottom:10px; }
+  .count { font-size:36px; font-weight:800; color:#0d94c4; line-height:1; }
+  code { font-size:11px; color:#2b5b70; word-break:break-all; }
+  .row { display:flex; gap:8px; margin-top:12px; }
+  button { flex:1; padding:8px; border-radius:10px; border:1px solid #fff; cursor:pointer;
+           font-weight:600; font-size:12px; color:#08202c;
+           background:linear-gradient(180deg,#fff,#cfeeff); box-shadow:0 2px 6px rgba(11,66,92,.18); }
+</style>
+</head>
+<body>
+  <h1>Tab Tools</h1>
+  <div class="sub">long-press a link or the page</div>
+  <div class="count" id="count">–</div>
+  <div class="sub" style="margin-top:6px">navigations</div>
+  <code id="last">–</code>
+  <div class="row"><button id="reset">Reset</button></div>
+<script>
+  function render(d) {
+    document.getElementById('count').textContent = d.navs || 0;
+    document.getElementById('last').textContent = d.lastUrl || 'no page yet';
+  }
+  chrome.runtime.sendMessage({ type: 'stats' }).then(render);
+  document.getElementById('reset').addEventListener('click', function () {
+    chrome.runtime.sendMessage({ type: 'reset' }).then(render);
+  });
+</script>
+</body>
+</html>

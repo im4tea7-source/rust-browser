@@ -105,6 +105,24 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 🖱️ contextMenus · tab actions · webNavigation (v1.9.0)
+
+| API | Status |
+| --- | --- |
+| `contextMenus.create` / `update` / `remove` / `removeAll` + `onClicked` | ✅ long-press a link or the page |
+| `tabs.remove` / `reload` / `duplicate` / `update({url, active})` | ✅ native tab actions |
+| `webNavigation.onBeforeNavigate` / `onCommitted` / `onDOMContentLoaded` / `onCompleted` | ✅ fired from `WebViewClient` |
+| `webNavigation.getFrame` / `getAllFrames` | ✅ single-frame approximation |
+
+Long-pressing a link or image opens the **Page actions** sheet: built-ins (open in
+new tab, copy link, share, open image) plus every `chrome.contextMenus` item the
+installed extensions registered for that hit-test context. Text long-press keeps
+the native selection bar.
+
+`extensions/sample-tab-tools/` is a background-only demo: it registers five menu
+items, drives tab duplicate/reload/close through `chrome.tabs`, and counts
+navigations with `webNavigation` into a badge.
+
 ### 🧩 Tabs, rendering modes and popups (v1.8.0)
 
 * **Tabs** — the start-page flag is per tab, so tapping a tab in the switcher

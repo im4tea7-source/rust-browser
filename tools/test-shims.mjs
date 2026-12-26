@@ -248,4 +248,84 @@ ok('storage.local.get returns parsed values from the bridge', async () => {
   assert.equal(got.pages, 7);
 });
 
+console.log('contextMenus / tabs ops / webNavigation');
+const w3 = makeWorkerContext();
+ok('contextMenus.create posts the item to Kotlin', () => {
+  posts.length = 0;
+  w3.chrome.contextMenus.create({ id: 'open-link-tab', title: 'Open link in new tab', contexts: ['link'] });
+  const post = posts.find((x) => x.kind === 'contextMenus.create');
+  assert.ok(post, 'create posted');
+  assert.equal(post.id, 'open-link-tab');
+  assert.equal(post.title, 'Open link in new tab');
+  assert.deepEqual(post.contexts, ['link']);
+});
+ok('contextMenus.create generates an id when none is given', () => {
+  posts.length = 0;
+  w3.chrome.contextMenus.create({ title: 'Auto' });
+  const post = posts.find((x) => x.kind === 'contextMenus.create');
+  assert.ok(post && post.id.startsWith('rrf-'), 'auto id assigned');
+  assert.deepEqual(post.contexts, ['page'], 'defaults to page context');
+});
+ok('onClicked receives the hit-test info from Kotlin', () => {
+  let got = null;
+  w3.chrome.contextMenus.onClicked.addListener((info, tab) => { got = { info, tab }; });
+  w3.__rrfWorkerContextMenu(JSON.stringify({
+    menuItemId: 'open-link-tab', pageUrl: 'https://a.dev', linkUrl: 'https://b.dev',
+    tab: { id: 3, url: 'https://a.dev' },
+  }));
+  assert.equal(got.info.menuItemId, 'open-link-tab');
+  assert.equal(got.info.linkUrl, 'https://b.dev');
+  assert.equal(got.tab.tab.id, 3);
+});
+ok('contextMenus.removeAll posts', () => {
+  posts.length = 0;
+  w3.chrome.contextMenus.removeAll();
+  assert.ok(posts.some((x) => x.kind === 'contextMenus.removeAll'));
+});
+ok('tabs.reload posts tabId + bypassCache', () => {
+  posts.length = 0;
+  w3.chrome.tabs.reload(7, { bypassCache: true });
+  const post = posts.find((x) => x.kind === 'tabs.reload');
+  assert.equal(post.tabId, 7);
+  assert.equal(post.bypassCache, true);
+});
+ok('tabs.remove normalises a single id to an array', () => {
+  posts.length = 0;
+  w3.chrome.tabs.remove(5);
+  const post = posts.find((x) => x.kind === 'tabs.remove');
+  assert.deepEqual(post.tabIds, [5]);
+  posts.length = 0;
+  w3.chrome.tabs.remove([1, 2]);
+  assert.deepEqual(posts.find((x) => x.kind === 'tabs.remove').tabIds, [1, 2]);
+});
+ok('tabs.duplicate posts', () => {
+  posts.length = 0;
+  w3.chrome.tabs.duplicate(9);
+  assert.equal(posts.find((x) => x.kind === 'tabs.duplicate').tabId, 9);
+});
+ok('tabs.update({active:true}) requests activation', () => {
+  posts.length = 0;
+  w3.chrome.tabs.update(4, { active: true });
+  const post = posts.find((x) => x.kind === 'tabs.update');
+  assert.equal(post.tabId, 4);
+  assert.equal(post.active, true);
+});
+ok('webNavigation events fire from Kotlin broadcasts', () => {
+  const seen = [];
+  w3.chrome.webNavigation.onBeforeNavigate.addListener((d) => seen.push(['before', d.tabId]));
+  w3.chrome.webNavigation.onCommitted.addListener((d) => seen.push(['committed', d.url]));
+  w3.chrome.webNavigation.onDOMContentLoaded.addListener((d) => seen.push(['dom', d.url]));
+  w3.chrome.webNavigation.onCompleted.addListener((d) => seen.push(['done', d.url]));
+  w3.__rrfWorkerWebNav('onBeforeNavigate', JSON.stringify({ tabId: 2, url: 'https://x.dev' }));
+  w3.__rrfWorkerWebNav('onCommitted', JSON.stringify({ tabId: 2, url: 'https://x.dev' }));
+  w3.__rrfWorkerWebNav('onDOMContentLoaded', JSON.stringify({ tabId: 2, url: 'https://x.dev' }));
+  w3.__rrfWorkerWebNav('onCompleted', JSON.stringify({ tabId: 2, url: 'https://x.dev' }));
+  assert.deepEqual(seen.map((s) => s[0]), ['before', 'committed', 'dom', 'done']);
+});
+ok('webNavigation.getFrame resolves the active tab', async () => {
+  const frame = await w3.chrome.webNavigation.getFrame({ tabId: 2 });
+  assert.ok(frame === null || typeof frame === 'object');
+});
+
 console.log(`\n${pass} shim tests passed`);
+

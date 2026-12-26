@@ -112,6 +112,16 @@ class MainActivity : ComponentActivity() {
     private var showExtensions by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
     private var showThemes by mutableStateOf(false)
+    private var pageMenu by mutableStateOf<PageContextMenu?>(null)
+
+    /** What a long-press hit, so the page menu and extensions can act on it. */
+    private data class PageContextMenu(
+        val pageUrl: String,
+        val linkUrl: String?,
+        val imageUrl: String?,
+        val selectionText: String?,
+        val tabId: Long,
+    )
     private var showHistory by mutableStateOf(false)
     private var showBookmarks by mutableStateOf(false)
     private var popupExtension by mutableStateOf<ExtensionEntity?>(null)
@@ -199,6 +209,12 @@ class MainActivity : ComponentActivity() {
         host.tabDispatcher = { tabId, reqId, json -> dispatchToTab(tabId, reqId, json) }
         host.tabOpener = { url -> newTab(url) }
         host.tabNavigator = { tabId, url -> app.webViewPool.webViewFor(tabId)?.loadUrl(url) }
+        host.tabCloser = { id -> closeTab(id) }
+        host.tabReloader = { id, _ -> app.webViewPool.webViewFor(id)?.reload() }
+        host.tabDuplicator = { id ->
+            tabs.firstOrNull { it.id == id }?.let { src -> newTab(src.url, src.isPrivate) }
+        }
+        host.tabActivator = { id -> switchTab(id) }
         host.codeInjector = { tabId, code ->
             app.webViewPool.webViewFor(tabId)?.evaluateJavascript(code, null)
         }
@@ -309,6 +325,20 @@ class MainActivity : ComponentActivity() {
                 ),
             )
         }
+    }
+
+    private fun copyToClipboard(text: String) {
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("RRF", text))
+        android.widget.Toast.makeText(this, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareText(text: String) {
+        val i = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(i, "Share"))
     }
 
     private fun themeDisplayName(id: String): String =
@@ -426,6 +456,25 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun attachClients(wv: WebView, tab: BrowserTab) {
         installStoreDocumentScript(wv)
+        // Long-press a link/image -> our page menu (text keeps native selection).
+        wv.setOnLongClickListener { view ->
+            val webView = view as WebView
+            val hit = webView.hitTestResult
+            val extra = hit.extra
+            val link = if (hit.type == WebView.HitTestResult.ANCHOR_TYPE ||
+                hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                hit.type == WebView.HitTestResult.IMAGE_ANCHOR_TYPE
+            ) extra else null
+            val image = if (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+            ) extra else null
+            if (link == null && image == null) {
+                false
+            } else {
+                pageMenu = PageContextMenu(tab.url, link, image, null, tab.id)
+                true
+            }
+        }
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
@@ -480,6 +529,8 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 tab.url = url; tab.isLoading = true; tab.progress = 0
                 if (activeTabId == tab.id) omniboxText = url
+                workerHost?.notifyNavigation("onBeforeNavigate", tab.id, url)
+                workerHost?.notifyNavigation("onCommitted", tab.id, url)
                 // Store pages reached through JS/history get the desktop UA too;
                 // one reload at most (guarded by the View tag) avoids a loop.
                 if (isStoreUrl(url) && !settingsState.desktopUa &&
@@ -513,8 +564,10 @@ class MainActivity : ComponentActivity() {
                 if (settingsState.extensionInjection) {
                     app.extensionEngine.injectForUrl(view, url, extensionsState)
                 }
-                // chrome.tabs.onUpdated for service workers
+                // chrome.tabs.onUpdated + chrome.webNavigation for workers
                 workerHost?.notifyTabUpdated(tab.id, url, tab.title)
+                workerHost?.notifyNavigation("onDOMContentLoaded", tab.id, url)
+                workerHost?.notifyNavigation("onCompleted", tab.id, url)
 
                 // Chrome Web Store: add our own install button + fix the UA banner.
                 if (isStoreUrl(url)) {
@@ -1021,6 +1074,80 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+
+            // ---- Page actions (long-press menu + chrome.contextMenus) ----
+            pageMenu?.let { menu ->
+                val ctxSet = mutableSetOf("page").apply {
+                    if (menu.linkUrl != null) add("link")
+                    if (menu.imageUrl != null) add("image")
+                    if (menu.selectionText != null) add("selection")
+                }
+                val extItems = workerHost?.menuItemsFor(ctxSet) ?: emptyList()
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = "Page actions",
+                    subtitle = menu.linkUrl ?: menu.imageUrl ?: menu.pageUrl,
+                    onDismiss = { pageMenu = null },
+                    content = {
+                        menu.linkUrl?.let { link ->
+                            com.ferris.browser.ui.aero.AeroRow(
+                                Icons.Filled.OpenInNew, "Open link in new tab",
+                                onClick = { pageMenu = null; setStartPage(false); newTab(link) },
+                            )
+                            com.ferris.browser.ui.aero.AeroRow(
+                                Icons.Filled.ContentCopy, "Copy link",
+                                onClick = { pageMenu = null; copyToClipboard(link) },
+                            )
+                            com.ferris.browser.ui.aero.AeroRow(
+                                Icons.Filled.Share, "Share link",
+                                onClick = { pageMenu = null; shareText(link) },
+                            )
+                        }
+                        menu.imageUrl?.let { image ->
+                            com.ferris.browser.ui.aero.AeroRow(
+                                Icons.Filled.Image, "Open image in new tab",
+                                onClick = { pageMenu = null; setStartPage(false); newTab(image) },
+                            )
+                            com.ferris.browser.ui.aero.AeroRow(
+                                Icons.Filled.ContentCopy, "Copy image address",
+                                onClick = { pageMenu = null; copyToClipboard(image) },
+                            )
+                        }
+                        if (extItems.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            com.ferris.browser.ui.aero.AeroSectionTitle("From extensions")
+                            extItems.forEach { item ->
+                                val extName = extensionsState.firstOrNull { it.id == item.extId }?.name ?: item.extId
+                                com.ferris.browser.ui.aero.AeroRow(
+                                    icon = Icons.Filled.Extension,
+                                    title = item.title,
+                                    subtitle = extName,
+                                    onClick = {
+                                        val info = org.json.JSONObject().apply {
+                                            put("pageUrl", menu.pageUrl)
+                                            put("frameId", 0)
+                                            put("editable", false)
+                                            put("menuItemId", item.menuItemId)
+                                            menu.linkUrl?.let { put("linkUrl", it) }
+                                            menu.imageUrl?.let { put("srcUrl", it) }
+                                            menu.selectionText?.let { put("selectionText", it) }
+                                            put(
+                                                "tab",
+                                                org.json.JSONObject().apply {
+                                                    put("id", menu.tabId)
+                                                    put("url", menu.pageUrl)
+                                                    put("active", true)
+                                                },
+                                            )
+                                        }
+                                        workerHost?.fireContextMenuClick(item, info)
+                                        pageMenu = null
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+            }
 
             // ---- Themes (its own section, not buried in Settings) ----
             if (showThemes) {
