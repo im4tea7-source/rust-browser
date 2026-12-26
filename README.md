@@ -105,6 +105,30 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 🛡️ declarativeNetRequest — real blocking, matched in Rust (v2.0.0)
+
+Extension rules are now compiled by the Rust core (`rust/src/dnr.rs`) and
+enforced on every request in `WebViewClient.shouldInterceptRequest`.
+
+| Piece | Notes |
+| --- | --- |
+| `chrome.declarativeNetRequest` | `updateDynamicRules`, `updateSessionRules`, `getDynamicRules`, `getSessionRules`, `isRegexSupported`, all Chrome constants |
+| Actions | `block`, `redirect`, `upgradeScheme`, `allow`, `allowAllRequests` |
+| `urlFilter` | `\|\|domain^` anchors, `*` wildcard, `^` separator, `\|` start/end anchors |
+| `regexFilter` | literal/wildcard subset (real regex constructs are reported as unsupported) |
+| Conditions | `resourceTypes`, `requestDomains`, `excludedRequestDomains`, `initiatorDomains`, `excludedInitiatorDomains`, legacy `domains` |
+| Priority | highest wins; `allow` beats `block` at equal priority |
+| Static rulesets | `declarative_net_request.rule_resources` JSON files load automatically (what uBO Lite / AdGuard MV3 ship) |
+| Persistence | dynamic rules → `filesDir/dnr-rules/<id>.json`; session rules are memory-only |
+| `chrome.webRequest` | observational `onBeforeRequest` / `onCompleted` (MV3 semantics), including an `rrfBlocked` flag |
+
+Blocked top-level navigations get a readable "Blocked by an extension" page
+instead of a white screen; blocked subresources return `204`. The Extensions
+sheet shows the live rule count and how many requests were stopped.
+
+`extensions/sample-shield/` is the demo: 6 session rules, an on/off switch, an
+`upgradeScheme` rule and a blocked counter driven by `chrome.webRequest`.
+
 ### 🖱️ contextMenus · tab actions · webNavigation (v1.9.0)
 
 | API | Status |

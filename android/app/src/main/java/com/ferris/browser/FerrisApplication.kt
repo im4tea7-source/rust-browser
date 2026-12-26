@@ -7,6 +7,7 @@ import com.ferris.browser.data.SettingsRepository
 import com.ferris.browser.engine.ChromeBridge
 import com.ferris.browser.engine.ExtensionEngine
 import com.ferris.browser.engine.ExtensionStorage
+import com.ferris.browser.engine.RequestBlocker
 import com.ferris.browser.engine.WebViewPool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,8 @@ class FerrisApplication : Application() {
         private set
     lateinit var extensionStorage: ExtensionStorage
         private set
+    lateinit var requestBlocker: RequestBlocker
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -38,11 +41,13 @@ class FerrisApplication : Application() {
             .build()
         settings = SettingsRepository(this)
         extensionEngine = ExtensionEngine(this)
+        requestBlocker = RequestBlocker(File(filesDir, "dnr-rules").apply { mkdirs() })
         webViewPool = WebViewPool(this)
         extensionStorage = ExtensionStorage(
             dir = File(filesDir, "ext-storage").apply { mkdirs() },
             scope = appScope,
         )
+        requestBlocker.load()
         chromeBridge = ChromeBridge(
             scope = appScope,
             currentUrlProvider = { "" }, // replaced per-activity via setter below

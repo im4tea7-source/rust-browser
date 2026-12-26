@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Mini Shield",
+  "version": "1.0.0",
+  "description": "A pocket ad blocker: declarativeNetRequest session rules, an on/off switch and a live blocked counter.",
+  "permissions": ["declarativeNetRequest", "webRequest", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Mini Shield", "default_popup": "popup.html" }
+}

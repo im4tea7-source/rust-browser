@@ -222,6 +222,8 @@ class MainActivity : ComponentActivity() {
         (findViewById<ViewGroup>(android.R.id.content))?.let { host.attachTo(it) }
         app.chromeBridge.workerHost = host
         app.extensionEngine.cacheExtensions(extensionsState)
+        host.blocker = app.requestBlocker
+        app.requestBlocker.recompile()
         app.chromeBridge.tabsProvider = { host.tabsJson() }
         app.chromeBridge.manifestProvider = { id ->
             extensionsState.firstOrNull { it.id == id }?.manifestJson ?: "{}"
@@ -324,6 +326,63 @@ class MainActivity : ComponentActivity() {
                     "https://chromewebstore.googleusercontent.com",
                 ),
             )
+        }
+    }
+
+    /** WebView gives us no resource type; derive the closest DNR equivalent. */
+    private fun guessResourceType(request: WebResourceRequest): String {
+        if (request.isForMainFrame) return "main_frame"
+        val accept = request.requestHeaders?.entries
+            ?.firstOrNull { it.key.equals("Accept", ignoreCase = true) }?.value ?: ""
+        if (accept.contains("text/css")) return "stylesheet"
+        if (accept.startsWith("image/") || accept.contains("image/")) return "image"
+        if (accept.contains("javascript")) return "script"
+        if (accept.contains("font") || accept.contains("woff")) return "font"
+        if (accept.contains("text/html")) return "sub_frame"
+        if (accept.contains("json") || accept.contains("xmlhttprequest")) return "xmlhttprequest"
+        return when (request.url.path?.substringAfterLast('.', "")?.lowercase()) {
+            "css" -> "stylesheet"
+            "js", "mjs" -> "script"
+            "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico" -> "image"
+            "woff", "woff2", "ttf", "otf" -> "font"
+            "mp4", "webm", "m3u8", "mp3", "ogg" -> "media"
+            "html", "htm" -> "sub_frame"
+            "json" -> "xmlhttprequest"
+            else -> "other"
+        }
+    }
+
+    /** Canned response for a blocked request: a readable page for top-level loads. */
+    private fun blockedResponse(forMainFrame: Boolean, url: String?): WebResourceResponse {
+        val headers = HashMap<String, String>()
+        headers["Cache-Control"] = "no-store"
+        headers[com.ferris.browser.engine.RequestBlocker.BLOCKED_HEADER] = "1"
+        return if (forMainFrame) {
+            val html = """
+                <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>
+                  body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+                       background:linear-gradient(180deg,#0b1a26,#06111a);color:#dff1ff;
+                       font:15px/1.6 system-ui,sans-serif;text-align:center;padding:28px}
+                  .card{max-width:440px;background:rgba(255,255,255,.06);border:1px solid rgba(140,215,255,.28);
+                        border-radius:20px;padding:26px 22px;backdrop-filter:blur(14px)}
+                  h1{font-size:19px;margin:0 0 8px}
+                  code{font-size:11.5px;color:#8fc7e6;word-break:break-all}
+                  .tag{margin-top:14px;font-size:11px;color:#7fb7d6;letter-spacing:.08em;text-transform:uppercase}
+                </style>
+                <div class="card">
+                  <div class="tag">RRF Browser</div>
+                  <h1>Blocked by an extension</h1>
+                  <div>A <b>declarativeNetRequest</b> rule in one of your installed extensions
+                  stopped this page from loading.</div>
+                  <div style="margin-top:12px"><code>${url?.replace("<", "&lt;") ?: ""}</code></div>
+                  <div style="margin-top:14px;font-size:12.5px;color:#9dc9de">
+                    Disable the extension or remove its rule in Menu → Extensions.</div>
+                </div>
+            """.trimIndent()
+            WebResourceResponse("text/html", "utf-8", 200, "OK", headers, html.byteInputStream())
+        } else {
+            WebResourceResponse("text/plain", "utf-8", 204, "No Content", headers, java.io.ByteArrayInputStream(ByteArray(0)))
         }
     }
 
@@ -517,13 +576,52 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (!settingsState.blockerEnabled) return null
-                if (request.isForMainFrame) return null
                 val url = request.url.toString()
-                val blocked = try { FerrisNative.nativeShouldBlockRequest(url) } catch (_: UnsatisfiedLinkError) {
-                    url.contains("doubleclick.net") || url.contains("google-analytics.com")
+                if (url.startsWith("https://" + com.ferris.browser.engine.ExtensionWorkerHost.ASSET_DOMAIN)) return null
+
+                // ---- built-in tracker heuristics (Settings → Blocker) ----
+                if (settingsState.blockerEnabled && !request.isForMainFrame) {
+                    val tracked = try {
+                        FerrisNative.nativeShouldBlockRequest(url)
+                    } catch (_: UnsatisfiedLinkError) {
+                        url.contains("doubleclick.net") || url.contains("google-analytics.com")
+                    }
+                    if (tracked) return blockedResponse(false, null)
                 }
-                return if (blocked) WebResourceResponse(null, null, 204, "No Content", null, null) else null
+
+                // ---- extension declarativeNetRequest rules ----
+                val rType = guessResourceType(request)
+                val blockedBy: String? = run {
+                    val blocker = app.requestBlocker
+                    if (blocker.rules == 0) return@run null
+                    val decision = blocker.decide(url, rType, tab.url)
+                    if (decision.isEmpty()) return@run null
+                    if (decision == "block") {
+                        blocker.noteBlocked()
+                        return@run "block"
+                    }
+                    if (decision.startsWith("redirect:")) {
+                        val target = decision.removePrefix("redirect:")
+                        if (target == url) return@run null
+                        blocker.noteBlocked()
+                        if (request.isForMainFrame) {
+                            // A response can't redirect a top-level WebView load; drive it instead.
+                            view.post { if (activeTabId == tab.id) view.loadUrl(target) }
+                            return@run "block"
+                        }
+                        // Subresource redirects can't be expressed as a response from here;
+                        // blocking is the safe outcome (a full reload would nuke the page).
+                        return@run "block"
+                    }
+                    null
+                }
+                workerHost?.notifyRequest(
+                    "onBeforeRequest", tab.id, url, rType, blockedBy != null,
+                )
+                if (blockedBy != null) {
+                    return blockedResponse(request.isForMainFrame, url)
+                }
+                return null
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -1184,7 +1282,8 @@ class MainActivity : ComponentActivity() {
             if (showExtensions) {
                 com.ferris.browser.ui.aero.AeroSheet(
                     title = "Extensions",
-                    subtitle = "MV3 content scripts, popups and chrome.* APIs",
+                    subtitle = "MV3 · ${app.requestBlocker.rules} DNR rules · " +
+                        "${app.requestBlocker.blocked} blocked",
                     onDismiss = { showExtensions = false },
                     content = {
                         com.ferris.browser.ui.aero.AeroPill(
@@ -1326,6 +1425,8 @@ class MainActivity : ComponentActivity() {
                                                         app.db.extensionDao().delete(ext.id)
                                                         try { File(ext.installDir).deleteRecursively() } catch (_: Exception) {}
                                                         app.extensionStorage.drop(ext.id)
+                                                        app.requestBlocker.forget(ext.id)
+                                                        workerHost?.forgetExtension(ext.id)
                                                         extensionsState = app.db.extensionDao().all()
                                                         workerHost?.sync(extensionsState)
                                                     }

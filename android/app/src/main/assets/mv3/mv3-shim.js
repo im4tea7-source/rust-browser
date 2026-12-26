@@ -240,6 +240,102 @@
     captureVisibleTab: function () {},
   };
 
+  // ------------------------------------------------------- declarativeNetRequest
+  var dnrRuleTypes = {
+    BLOCK: 'block', REDIRECT: 'redirect', ALLOW: 'allow',
+    UPGRADE_SCHEME: 'upgradeScheme', MODIFY_HEADERS: 'modifyHeaders',
+    ALLOW_ALL_REQUESTS: 'allowAllRequests',
+  };
+  var dnrResourceTypes = {
+    MAIN_FRAME: 'main_frame', SUB_FRAME: 'sub_frame', STYLESHEET: 'stylesheet',
+    SCRIPT: 'script', IMAGE: 'image', FONT: 'font', OBJECT: 'object',
+    XMLHTTPREQUEST: 'xmlhttprequest', PING: 'ping', CSP_REPORT: 'csp_report',
+    MEDIA: 'media', WEBSOCKET: 'websocket', WEBTRANSPORT: 'webtransport',
+    WEBBUNDLE: 'webbundle', OTHER: 'other',
+  };
+  var declarativeNetRequest = {
+    RuleActionType: dnrRuleTypes,
+    ResourceType: dnrResourceTypes,
+    RequestMethod: { CONNECT: 'connect', DELETE: 'delete', GET: 'get', HEAD: 'head', OPTIONS: 'options', PATCH: 'patch', POST: 'post', PUT: 'put' },
+    MAX_NUMBER_OF_DYNAMIC_RULES: 5000,
+    MAX_NUMBER_OF_SESSION_RULES: 5000,
+    MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES: 5000,
+    MAX_NUMBER_OF_UNSAFE_DYNAMIC_RULES: 5000,
+    MAX_NUMBER_OF_ENABLED_STATIC_RULESETS: 50,
+    MAX_NUMBER_OF_REGEX_RULES: 1000,
+    updateDynamicRules: function (opts, cb) {
+      opts = opts || {};
+      return cb2promise(req('declarativeNetRequest.updateDynamicRules', {
+        addRules: opts.addRules || [],
+        removeRuleIds: opts.removeRuleIds || [],
+      }), cb);
+    },
+    updateSessionRules: function (opts, cb) {
+      opts = opts || {};
+      return cb2promise(req('declarativeNetRequest.updateSessionRules', {
+        addRules: opts.addRules || [],
+        removeRuleIds: opts.removeRuleIds || [],
+      }), cb);
+    },
+    getDynamicRules: function (cb) {
+      return cb2promise(req('declarativeNetRequest.getDynamicRules', {}).then(function (r) { return r || []; }), cb);
+    },
+    getSessionRules: function (cb) {
+      return cb2promise(req('declarativeNetRequest.getSessionRules', {}).then(function (r) { return r || []; }), cb);
+    },
+    getEnabledRulesets: function (cb) { return cb2promise(Promise.resolve([]), cb); },
+    updateEnabledRulesets: function (o, cb) { return cb2promise(Promise.resolve(), cb); },
+    isRegexSupported: function (cond, cb) {
+      var re = (cond && cond.regex) || '';
+      var simple = /^[\w\-./:*^$\\]+$/.test(re);
+      return cb2promise(Promise.resolve(
+        simple ? { isSupported: true, reason: 'supported' }
+               : { isSupported: false, reason: 'unsupportedRegex' }
+      ), cb);
+    },
+    onRuleMatchedDebug: new Event(),
+  };
+
+  // -------------------------------------------------------------- webRequest
+  // MV3 made blocking webRequest unavailable; these listeners are observational
+  // (onBeforeRequest / onCompleted), which is what analytics/debug extensions use.
+  var wrBeforeRequest = new Event();
+  var wrCompleted = new Event();
+  var wrError = new Event();
+  var wrBeforeSend = new Event();
+  var wrHeaders = new Event();
+  var wrSubscribed = false;
+
+  function subscribeRequests() {
+    if (wrSubscribed) return;
+    wrSubscribed = true;
+    req('webRequest.subscribe', {});
+  }
+
+  function wrEvent(name, ev) {
+    var add = ev.addListener;
+    ev.addListener = function (fn, filter, extra) { subscribeRequests(); return add.call(ev, fn, filter, extra); };
+    return ev;
+  }
+
+  var webRequest = {
+    onBeforeRequest: wrEvent('onBeforeRequest', wrBeforeRequest),
+    onCompleted: wrEvent('onCompleted', wrCompleted),
+    onErrorOccurred: wrEvent('onErrorOccurred', wrError),
+    onBeforeSendHeaders: wrEvent('onBeforeSendHeaders', wrBeforeSend),
+    onHeadersReceived: wrEvent('onHeadersReceived', wrHeaders),
+    MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES: 20,
+    handlerBehaviorChanged: function (cb) { return cb2promise(Promise.resolve(), cb); },
+  };
+
+  window.__rrfWorkerRequest = function (kind, json) {
+    var details = parse(json, null);
+    if (!details) return;
+    if (kind === 'onBeforeRequest') wrBeforeRequest.dispatch(details);
+    else if (kind === 'onCompleted') wrCompleted.dispatch(details);
+    else if (kind === 'onErrorOccurred') wrError.dispatch(details);
+  };
+
   // ----------------------------------------------------------- contextMenus
   var onContextMenuClicked = new Event();
   var menuSeq = 0;
@@ -384,6 +480,8 @@
   };
   chrome.contextMenus = contextMenus;
   chrome.webNavigation = webNavigation;
+  chrome.declarativeNetRequest = declarativeNetRequest;
+  chrome.webRequest = webRequest;
   window.chrome = chrome;
   window.browser = chrome;
   window.self.chrome = chrome;

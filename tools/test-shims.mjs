@@ -327,5 +327,67 @@ ok('webNavigation.getFrame resolves the active tab', async () => {
   assert.ok(frame === null || typeof frame === 'object');
 });
 
+console.log('declarativeNetRequest / webRequest');
+const w4 = makeWorkerContext();
+ok('updateDynamicRules posts addRules + removeRuleIds', () => {
+  posts.length = 0;
+  w4.chrome.declarativeNetRequest.updateDynamicRules({
+    removeRuleIds: [4, 5],
+    addRules: [{ id: 1, priority: 1, action: { type: 'block' }, condition: { urlFilter: '||ads.example^' } }],
+  });
+  const post = posts.find((x) => x.kind === 'declarativeNetRequest.updateDynamicRules');
+  assert.ok(post, 'posted');
+  assert.deepEqual(post.removeRuleIds, [4, 5]);
+  assert.equal(post.addRules.length, 1);
+  assert.equal(post.addRules[0].condition.urlFilter, '||ads.example^');
+});
+ok('updateSessionRules posts separately from dynamic', () => {
+  posts.length = 0;
+  w4.chrome.declarativeNetRequest.updateSessionRules({ addRules: [{ id: 9, action: { type: 'block' }, condition: { urlFilter: 'x' } }] });
+  assert.ok(posts.some((x) => x.kind === 'declarativeNetRequest.updateSessionRules'));
+  assert.deepEqual(posts.find((x) => x.kind.endsWith('updateSessionRules')).removeRuleIds, []);
+});
+ok('getDynamicRules resolves the array Kotlin returns', async () => {
+  posts.length = 0;
+  const promise = w4.chrome.declarativeNetRequest.getDynamicRules();
+  const post = posts.find((x) => x.kind === 'declarativeNetRequest.getDynamicRules');
+  assert.ok(post, 'getDynamicRules posted');
+  w4.__rrfWorkerResolve(post.id, JSON.stringify([{ id: 1, action: { type: 'block' } }]));
+  const rules = await promise;
+  assert.equal(rules.length, 1);
+  assert.equal(rules[0].id, 1);
+});
+ok('isRegexSupported accepts simple patterns and rejects real regex', async () => {
+  const simple = await w4.chrome.declarativeNetRequest.isRegexSupported({ regex: '^https://ads\\..*' });
+  assert.equal(simple.isSupported, true);
+  const hard = await w4.chrome.declarativeNetRequest.isRegexSupported({ regex: '(ads|track)\\.' });
+  assert.equal(hard.isSupported, false);
+  assert.equal(hard.reason, 'unsupportedRegex');
+});
+ok('declarativeNetRequest exposes Chrome constants', () => {
+  const dnr = w4.chrome.declarativeNetRequest;
+  assert.equal(dnr.MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES, 5000);
+  assert.equal(dnr.RuleActionType.BLOCK, 'block');
+  assert.equal(dnr.ResourceType.XMLHTTPREQUEST, 'xmlhttprequest');
+  assert.equal(dnr.RuleActionType.UPGRADE_SCHEME, 'upgradeScheme');
+});
+ok('webRequest listeners subscribe Kotlin to request events', () => {
+  posts.length = 0;
+  let seen = null;
+  w4.chrome.webRequest.onBeforeRequest.addListener((d) => { seen = d; });
+  assert.ok(posts.some((x) => x.kind === 'webRequest.subscribe'), 'subscribe posted');
+  w4.__rrfWorkerRequest('onBeforeRequest', JSON.stringify({
+    requestId: '1-2', tabId: 1, url: 'https://track.example/p.gif', type: 'image', method: 'GET',
+  }));
+  assert.equal(seen.type, 'image');
+  assert.equal(seen.url, 'https://track.example/p.gif');
+});
+ok('webRequest.onCompleted fires for the same request', () => {
+  let done = 0;
+  w4.chrome.webRequest.onCompleted.addListener(() => { done += 1; });
+  w4.__rrfWorkerRequest('onCompleted', JSON.stringify({ tabId: 1, url: 'https://a.dev' }));
+  assert.equal(done, 1);
+});
+
 console.log(`\n${pass} shim tests passed`);
 

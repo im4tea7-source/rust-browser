@@ -585,6 +585,35 @@
     </div>
   </div>
 
+<h1 style="margin-top:46px">🛡️ v2.0.0 — declarativeNetRequest (blocking works now)</h1>
+<p class="sub">Rules declared by an extension → compiled once in Rust → one decision per request in <code>shouldInterceptRequest</code>.</p>
+<div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">
+<pre style="margin:0; color:#bfe6ff; font:12.5px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre">
+extension  ──updateDynamicRules/addRules──▶  RequestBlocker  ──JSON──▶  Rust dnr::set_rules()
+                                                    │                         │
+page request ──▶ shouldInterceptRequest ──▶ guessResourceType ──▶ dnr::decide(url,type,initiator)
+                                                    │                         │
+                                          "block" ◀─┴───────────────────────┘
+                                                    ▼
+                              main_frame → "Blocked by an extension" page
+                              subresource → 204 + x-rrf-blocked: 1
+</pre>
+</div>
+<div class="themegrid" style="margin-top:0; grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+  <div class="tcard" style="background:linear-gradient(180deg,#132E24,#08170F); color:#E8FFF4">
+    <div class="tname">urlFilter engine</div><div class="t3d">|| ^ * |</div><div class="tsub" style="color:#A9E4C8">domain anchors, separators, wildcards</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#132E24,#08170F); color:#E8FFF4">
+    <div class="tname">Static rulesets</div><div class="t3d">rule_resources</div><div class="tsub" style="color:#A9E4C8">uBO Lite / AdGuard MV3 lists load on enable</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#132E24,#08170F); color:#E8FFF4">
+    <div class="tname">Actions</div><div class="t3d">block · redirect · upgradeScheme · allow</div><div class="tsub" style="color:#A9E4C8">priority ordering, allow beats block</div>
+  </div>
+  <div class="tcard" style="background:linear-gradient(180deg,#132E24,#08170F); color:#E8FFF4">
+    <div class="tname">Mini Shield</div><div class="t3d">sample extension</div><div class="tsub" style="color:#A9E4C8">6 session rules + toggle + live counter</div>
+  </div>
+</div>
+<p class="sub" style="margin-top:14px">Rust suite <b>35 → 45 tests</b> (urlFilter semantics, priority, redirects, excluded domains) · shim suite <b>24 → 31</b>.</p>
 <h1 style="margin-top:46px">🖱️ v1.9.0 — context menus, tab actions, webNavigation</h1>
 <p class="sub">Long-press a link or the page: built-in actions plus every menu item the installed extensions registered.</p>
 <div style="background:linear-gradient(180deg,rgba(10,26,40,.92),rgba(6,14,24,.95)); border:1px solid rgba(120,200,255,.25); border-radius:18px; padding:16px 20px; margin:14px 0">

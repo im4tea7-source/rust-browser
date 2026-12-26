@@ -9,6 +9,7 @@
 //! renderer standards-compliant (EME/Widevine, WebGPU, etc. come free).
 
 pub mod blocker;
+pub mod dnr;
 pub mod extension;
 pub mod history;
 pub mod palette;
@@ -25,7 +26,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 // ---------------------------------------------------------------------------
 
 use jni::objects::{JObject, JString};
-use jni::sys::{jboolean, jstring};
+use jni::sys::{jboolean, jint, jstring};
 use jni::JNIEnv;
 
 fn jstr_to_string(env: &mut JNIEnv, input: JString) -> String {
@@ -116,6 +117,43 @@ pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeShouldBlo
 ) -> jboolean {
     let url = jstr_to_string(&mut env, url);
     bool_to_jboolean(blocker::should_block_request(&url))
+}
+
+/// Replace the compiled `declarativeNetRequest` rule set. Returns rule count.
+#[no_mangle]
+pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeDnrSetRules(
+    mut env: JNIEnv,
+    _class: JObject,
+    rules_json: JString,
+) -> jint {
+    let json = jstr_to_string(&mut env, rules_json);
+    dnr::set_rules(&json) as jint
+}
+
+/// `""` allow · `"block"` · `"redirect:<url>"` for one request.
+#[no_mangle]
+pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeDnrDecide(
+    mut env: JNIEnv,
+    _class: JObject,
+    url: JString,
+    resource_type: JString,
+    initiator: JString,
+) -> jstring {
+    let url = jstr_to_string(&mut env, url);
+    let rtype = jstr_to_string(&mut env, resource_type);
+    let initiator = jstr_to_string(&mut env, initiator);
+    let out = dnr::decide(&url, &rtype, &initiator);
+    string_to_jstring(&mut env, &out)
+}
+
+/// `{"rules":n,"unsupported":n}`
+#[no_mangle]
+pub extern "system" fn Java_com_ferris_browser_rust_FerrisNative_nativeDnrStats(
+    mut env: JNIEnv,
+    _class: JObject,
+) -> jstring {
+    let s = dnr::stats();
+    string_to_jstring(&mut env, &s)
 }
 
 #[no_mangle]

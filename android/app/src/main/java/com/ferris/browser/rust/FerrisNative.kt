@@ -35,6 +35,15 @@ class FerrisNative {
         @JvmStatic external fun nativeSettingsDefault(): String
         @JvmStatic external fun nativeCosmeticCss(): String
 
+        // declarativeNetRequest: compile rule JSON, decide per request, read stats
+        @JvmStatic external fun nativeDnrSetRules(rulesJson: String): Int
+        @JvmStatic external fun nativeDnrDecide(
+            url: String,
+            resourceType: String,
+            initiator: String,
+        ): String
+        @JvmStatic external fun nativeDnrStats(): String
+
         // Chrome Web Store: store URL -> extension id, and id -> signed CRX3 URL
         @JvmStatic external fun nativeWebStoreId(input: String): String
         @JvmStatic external fun nativeCrxUrl(id: String, prodversion: String): String

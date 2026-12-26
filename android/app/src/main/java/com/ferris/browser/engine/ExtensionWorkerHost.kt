@@ -83,6 +83,11 @@ class ExtensionWorkerHost(
     var tabReloader: ((Long, Boolean) -> Unit)? = null
     var tabDuplicator: ((Long) -> Unit)? = null
     var tabActivator: ((Long) -> Unit)? = null
+    var blocker: RequestBlocker? = null
+
+    /** Extensions that registered a `chrome.webRequest` listener (observational). */
+    private val requestObservers = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    val wantsRequestEvents: Boolean get() = requestObservers.isNotEmpty()
     var onLog: ((String, String) -> Unit)? = null
 
     // ------------------------------------------------------------------ setup
@@ -95,6 +100,13 @@ class ExtensionWorkerHost(
 
     /** Start/stop workers so they match the currently installed extension set. */
     fun sync(extensions: List<ExtensionEntity>) {
+        // Static declarativeNetRequest rulesets (rule_resources) load before any
+        // request can be made, so an ad blocker is armed the moment it is enabled.
+        extensions.filter { it.enabled }.forEach { ext ->
+            blocker?.installStaticRules(ext.id, java.io.File(ext.installDir), ext.manifestJson)
+        }
+        extensions.filter { !it.enabled }.forEach { ext -> blocker?.forget(ext.id) }
+
         handler.post {
             val wanted = extensions.filter { it.enabled && it.serviceWorkerPath.isNotBlank() }
             val ids = wanted.map { it.id }.toSet()
@@ -319,6 +331,41 @@ class ExtensionWorkerHost(
                     wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
                 }
 
+                "declarativeNetRequest.updateDynamicRules" -> {
+                    val ids = ArrayList<Long>()
+                    p.optJSONArray("removeRuleIds")?.let { a ->
+                        for (i in 0 until a.length()) ids.add(a.optLong(i))
+                    }
+                    blocker?.updateDynamic(extId, p.optJSONArray("addRules"), ids)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
+                "declarativeNetRequest.updateSessionRules" -> {
+                    val ids = ArrayList<Long>()
+                    p.optJSONArray("removeRuleIds")?.let { a ->
+                        for (i in 0 until a.length()) ids.add(a.optLong(i))
+                    }
+                    blocker?.updateSession(extId, p.optJSONArray("addRules"), ids)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
+                "declarativeNetRequest.getDynamicRules" -> {
+                    val arr = JSONArray()
+                    blocker?.dynamicRules(extId)?.forEach { arr.put(it) }
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), arr.toString()), null)
+                }
+
+                "declarativeNetRequest.getSessionRules" -> {
+                    val arr = JSONArray()
+                    blocker?.sessionRules(extId)?.forEach { arr.put(it) }
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), arr.toString()), null)
+                }
+
+                "webRequest.subscribe" -> {
+                    requestObservers.add(extId)
+                    wv.evaluateJavascript(resolveJs(p.optString("id"), "null"), null)
+                }
+
                 "scripting.executeScript" -> {
                     val tabId = p.optLong("tabId", -1L)
                     val code = p.optString("code")
@@ -414,6 +461,32 @@ class ExtensionWorkerHost(
                 "window.__rrfWorkerContextMenu && window.__rrfWorkerContextMenu(${JSONObject.quote(payload.toString())});",
                 null,
             )
+        }
+    }
+
+    /** Fan a `chrome.webRequest` event out to the extensions that asked for them. */
+    fun notifyRequest(kind: String, tabId: Long, url: String, resourceType: String, blocked: Boolean) {
+        val targets = synchronized(requestObservers) { requestObservers.toList() }
+        if (targets.isEmpty()) return
+        val details = JSONObject().apply {
+            put("requestId", tabId.toString() + "-" + url.hashCode())
+            put("tabId", tabId)
+            put("url", url)
+            put("type", resourceType)
+            put("method", "GET")
+            put("timeStamp", System.currentTimeMillis())
+            put("frameId", 0)
+            put("parentFrameId", -1)
+            if (blocked) put("rrfBlocked", true)
+        }
+        handler.post {
+            targets.forEach { id ->
+                workers[id]?.evaluateJavascript(
+                    "window.__rrfWorkerRequest && window.__rrfWorkerRequest(" +
+                        "${JSONObject.quote(kind)}, ${JSONObject.quote(details.toString())});",
+                    null,
+                )
+            }
         }
     }
 
