@@ -27,6 +27,7 @@ data class BrowserSettings(
     val restoreTabs: Boolean = true,
     val easylistEnabled: Boolean = true,
     val reduceMotion: Boolean = false,
+    val iconFollowsTheme: Boolean = false,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -46,6 +47,7 @@ class SettingsRepository(private val context: Context) {
         val RESTORE_TABS = booleanPreferencesKey("restore_tabs")
         val EASYLIST = booleanPreferencesKey("easylist_enabled")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val ICON_FOLLOWS = booleanPreferencesKey("icon_follows_theme")
     }
 
     val settings: Flow<BrowserSettings> = context.dataStore.data.map { p ->
@@ -65,6 +67,7 @@ class SettingsRepository(private val context: Context) {
             restoreTabs = p[Keys.RESTORE_TABS] ?: true,
             easylistEnabled = p[Keys.EASYLIST] ?: true,
             reduceMotion = p[Keys.REDUCE_MOTION] ?: false,
+            iconFollowsTheme = p[Keys.ICON_FOLLOWS] ?: false,
         )
     }
 
@@ -83,4 +86,5 @@ class SettingsRepository(private val context: Context) {
     suspend fun setRestoreTabs(v: Boolean) = context.dataStore.edit { it[Keys.RESTORE_TABS] = v }
     suspend fun setEasylist(v: Boolean) = context.dataStore.edit { it[Keys.EASYLIST] = v }
     suspend fun setReduceMotion(v: Boolean) = context.dataStore.edit { it[Keys.REDUCE_MOTION] = v }
+    suspend fun setIconFollowsTheme(v: Boolean) = context.dataStore.edit { it[Keys.ICON_FOLLOWS] = v }
 }

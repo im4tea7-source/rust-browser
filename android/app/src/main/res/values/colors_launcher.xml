@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per-theme launcher icon backgrounds (v2.6.0). Generated; keep in sync with
+     AeroThemes.kt via LauncherIcon.kt. -->
+<resources>
+    <color name="ic_aero_glass_bg">#6FD3F2</color>
+    <color name="ic_dark_aero_bg">#0E2E3C</color>
+    <color name="ic_windows_xp_bg">#245EDC</color>
+    <color name="ic_windows_vista_bg">#1B6E8C</color>
+    <color name="ic_windows_98_bg">#008080</color>
+    <color name="ic_olderbrother_core_bg">#1B1408</color>
+    <color name="ic_graffiti_bg">#7A3FA8</color>
+    <color name="ic_wii_bg">#BFE9F7</color>
+    <color name="ic_xbox_360_bg">#6DBE45</color>
+    <color name="ic_xbox_original_bg">#3E9B2E</color>
+    <color name="ic_ps2_bg">#0B1F52</color>
+    <color name="ic_xbox_series_x_bg">#101418</color>
+    <color name="ic_cmd_bg">#0C0C0C</color>
+</resources>

@@ -129,6 +129,8 @@ class MainActivity : ComponentActivity() {
     private var filterStatus by mutableStateOf(com.ferris.browser.engine.FilterLists.status)
     private lateinit var siteSettings: com.ferris.browser.engine.SiteSettings
     private var showSiteSettings by mutableStateOf(false)
+    private var showPalette by mutableStateOf(false)
+    private var paletteQuery by mutableStateOf("")
     private var sitePrefsVersion by mutableStateOf(0)
     private var filterBusy by mutableStateOf(false)
     private var activeTabId by mutableStateOf<Long?>(null)
@@ -1011,16 +1013,25 @@ class MainActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_F5 -> { activeWebView()?.reload(); return true }
                 KeyEvent.KEYCODE_D -> { bookmarkCurrent(); return true }
                 KeyEvent.KEYCODE_F -> { showFind = true; return true }
+                KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_P -> {
+                    showPalette = true
+                    paletteQuery = ""
+                    return true
+                }
             }
         }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (fullscreenView != null) { customViewCallback?.onCustomViewHidden(); return true }
+            if (showPalette) {
+                showPalette = false
+                return true
+            }
             if (showTabSwitcher || showMenu || showExtensions || showSettings || showHistory ||
                 showBookmarks || showDownloads || showSiteSettings
             ) {
                 showTabSwitcher = false; showMenu = false; showExtensions = false
                 showSettings = false; showHistory = false; showBookmarks = false
-                showDownloads = false; showSiteSettings = false; return true
+                showDownloads = false; showSiteSettings = false; showPalette = false; return true
             }
             val wv = activeWebView()
             if (wv?.canGoBack() == true) { wv.goBack(); return true }
@@ -1053,6 +1064,15 @@ class MainActivity : ComponentActivity() {
 
         // 3D "page flip-in" whenever the active tab changes.
         val pageAnim = remember { Animatable(0f) }
+        // Theme-matched launcher icon: switching the theme re-points the icon.
+        LaunchedEffect(settingsState.themeId, settingsState.iconFollowsTheme) {
+            com.ferris.browser.engine.LauncherIcon.apply(
+                this@MainActivity,
+                settingsState.themeId,
+                settingsState.iconFollowsTheme,
+            )
+        }
+
         LaunchedEffect(activeTabId, settingsState.reduceMotion) {
             pageAnim.snapTo(0f)
             if (settingsState.reduceMotion) {
@@ -1465,6 +1485,12 @@ class MainActivity : ComponentActivity() {
                             onClick = { showMenu = false; refreshDownloads(); showDownloads = true },
                         )
                         com.ferris.browser.ui.aero.AeroRow(
+                            icon = Icons.Filled.Bolt,
+                            title = "Command palette",
+                            subtitle = "Ctrl+K · tabs, actions, search",
+                            onClick = { showMenu = false; paletteQuery = ""; showPalette = true },
+                        )
+                        com.ferris.browser.ui.aero.AeroRow(
                             icon = Icons.Filled.Tune,
                             title = "Site settings",
                             subtitle = currentHost().ifBlank { "no site" } +
@@ -1523,6 +1549,102 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+
+            // ---- Command palette (Ctrl+K) ----
+            if (showPalette) {
+                val cmds = buildList {
+                    // actions
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "new-tab", "New tab", "Open the start page", Icons.Filled.Add, "open create",
+                    ) { setStartPage(true); newTab() })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "new-private", "New private tab", "No saved history", Icons.Filled.VisibilityOff, "incognito",
+                    ) { newTab(isPrivate = true) })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "new-group", "New tab group", "Named, coloured group", Icons.Filled.CreateNewFolder, "group tabs",
+                    ) {
+                        val g = createGroup()
+                        newTabInGroup(g.id)
+                    })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "toggle-desktop", if (settingsState.desktopUa) "Switch to phone mode" else "Switch to desktop mode",
+                        "Rendering mode for all tabs", Icons.Filled.DesktopWindows, "ua user agent",
+                    ) { setDesktopMode(!settingsState.desktopUa) })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "toggle-motion", if (settingsState.reduceMotion) "Enable motion" else "Reduce motion",
+                        "Page flip + parallax", Icons.Filled.Animation, "accessibility animation",
+                    ) { scope.launch { app.settings.setReduceMotion(!settingsState.reduceMotion) } })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "reader", "Reader mode", "Strip the page to text", Icons.Filled.Menu, "article reading",
+                    ) {
+                        setStartPage(false)
+                        activeWebView()?.let { wv ->
+                            ReaderMode.enable(wv) { html ->
+                                if (html != null) wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                            }
+                        }
+                    })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "find", "Find in page", "Search the current text", Icons.Filled.Search, "ctrl+f",
+                    ) { showFind = true })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "reload", "Reload page", activeTab?.url ?: "", Icons.Filled.Refresh, "refresh",
+                    ) { activeWebView()?.reload() })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "bookmark", "Bookmark this page", activeTab?.title ?: "", Icons.Filled.Star, "save favorite",
+                    ) { bookmarkCurrent() })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "share", "Share page", activeTab?.url ?: "", Icons.Filled.Share, "send link",
+                    ) { activeTab?.url?.let { shareText(it) } })
+                    // panels
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "open-tabs", "Tabs & groups", "${tabs.size} open", Icons.Filled.Tab, "switcher",
+                    ) { showTabSwitcher = true })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "open-history", "History", "Recent pages", Icons.Filled.History, "past",
+                    ) { showHistory = true })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "open-bookmarks", "Bookmarks", "${bookmarksState.size} saved", Icons.Filled.Bookmark, "favorites",
+                    ) { showBookmarks = true })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "open-downloads", "Downloads", "${downloadsState.size} files", Icons.Filled.Download, "files",
+                    ) { refreshDownloads(); showDownloads = true })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "open-extensions", "Extensions", "MV3 manager", Icons.Filled.Extension, "addons chrome",
+                    ) { showExtensions = true })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "open-themes", "Themes", themeDisplayName(settingsState.themeId), Icons.Filled.Palette, "appearance skins",
+                    ) { showThemes = true })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "open-site", "Site settings", currentHost(), Icons.Filled.Tune, "per site permissions",
+                    ) { showSiteSettings = true })
+                    add(com.ferris.browser.ui.aero.AeroCommand(
+                        "open-settings", "Settings", "All preferences", Icons.Filled.Settings, "preferences options",
+                    ) { showSettings = true })
+                    // open tabs
+                    tabs.forEach { tab ->
+                        val grouped = groups.firstOrNull { it.id == tab.groupId }?.name
+                        add(com.ferris.browser.ui.aero.AeroCommand(
+                            id = "tab-" + tab.id,
+                            title = tab.title.ifBlank { tab.url },
+                            subtitle = buildString {
+                                if (grouped != null) append(grouped).append(" · ")
+                                append(tab.url.removePrefix("https://").removePrefix("http://"))
+                            },
+                            icon = if (tab.isPrivate) Icons.Filled.VisibilityOff else Icons.Filled.Tab,
+                            keywords = "switch tab",
+                            tint = groups.firstOrNull { it.id == tab.groupId }
+                                ?.let { com.ferris.browser.ui.aero.groupColor(it.colorIndex) },
+                        ) { switchTab(tab.id) })
+                    }
+                }
+                com.ferris.browser.ui.aero.AeroCommandPalette(
+                    commands = cmds,
+                    initialQuery = paletteQuery,
+                    onDismiss = { showPalette = false },
+                    onSearchWeb = { q -> navigate(q) },
+                )
+            }
 
             // ---- Per-site controls ----
             if (showSiteSettings) {
@@ -2371,6 +2493,9 @@ class MainActivity : ComponentActivity() {
                                     Spacer(Modifier.height(8.dp))
                                     SettingSwitch("Restore tabs on startup", settingsState.restoreTabs) {
                                         scope.launch { app.settings.setRestoreTabs(it) }
+                                    }
+                                    SettingSwitch("Match icon to theme", settingsState.iconFollowsTheme) {
+                                        scope.launch { app.settings.setIconFollowsTheme(it) }
                                     }
                                     SettingSwitch("Reduce motion", settingsState.reduceMotion) {
                                         scope.launch { app.settings.setReduceMotion(it) }

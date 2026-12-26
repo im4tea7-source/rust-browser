@@ -42,6 +42,8 @@ class FerrisApplication : Application() {
             .allowMainThreadQueries()
             .build()
         settings = SettingsRepository(this)
+        // Never leave the app without a launcher entry after an icon switch.
+        com.ferris.browser.engine.LauncherIcon.ensureLaunchable(this)
         extensionEngine = ExtensionEngine(this)
         requestBlocker = RequestBlocker(File(filesDir, "dnr-rules").apply { mkdirs() })
         webViewPool = WebViewPool(this)

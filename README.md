@@ -105,6 +105,38 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### ⌘ Ctrl+K command palette + theme-matched launcher icon (v2.6.0)
+
+**Command palette** — *Ctrl+K* (or *Ctrl+P*) opens a keyboard-first surface for the whole
+browser. Actions first (new tab / private tab / tab group, phone↔desktop mode, reader mode,
+find in page, reload, bookmark, share, reduce motion), then panels (tabs & groups, history,
+bookmarks, downloads, extensions, themes, site settings, settings), then every open tab with
+its group name and group colour. Matching is offline and token-based: all tokens must appear
+in title, subtitle or keywords, and title-prefix hits outrank substrings, so `the` surfaces
+**Themes** before `themeforest.net`. Enter runs the top hit, an unmatched query leaves a
+*Search the web for “…”* row, `Esc`/Back closes. Ranking logic is pure Kotlin and covered by
+5 JVM tests (`CommandRankTest`) — 28 JVM tests total.
+
+**Theme-matched launcher icon** — 13 adaptive icons ship in the APK, one per theme, each an
+`<activity-alias>` disabled by default. Turn on *Settings → Match icon to theme* and the
+launcher entry follows the active theme:
+
+| Theme | Background | Theme | Background |
+| --- | --- | --- | --- |
+| Aero Glass | `#6FD3F2` | Wii | `#BFE9F7` |
+| Dark Aero | `#0E2E3C` | Xbox 360 | `#6DBE45` |
+| Windows XP | `#245EDC` | Xbox Original | `#3E9B2E` |
+| Windows Vista | `#1B6E8C` | PlayStation 2 | `#0B1F52` |
+| Windows 98 | `#008080` | Xbox Series X | `#101418` |
+| Older Brother | `#1B1408` | Command Prompt | `#0C0C0C` |
+| Graffiti | `#7A3FA8` | | |
+
+`engine/LauncherIcon.kt` enables exactly one alias with
+`setComponentEnabledSetting(..., DONT_KILL_APP)`, keeps the plain activity as the fallback,
+and `FerrisApplication.onCreate()` calls `ensureLaunchable()` so a half-applied switch can
+never leave the app without a launcher entry. Icons are `<adaptive-icon>` XML with a
+`<monochrome>` layer (Android 13+ themed icons tint correctly) and add ~10 KB to the APK.
+
 ### 🎛️ Per-site controls · reduce motion · custom accent (v2.5.0)
 
 **Per-site controls** — Menu → *Site settings* for the current host. Each toggle
