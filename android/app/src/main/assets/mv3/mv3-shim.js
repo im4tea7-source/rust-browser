@@ -133,10 +133,13 @@
   };
 
   // ---------------------------------------------------------------- storage
+  var globalStorageChanged = new Event();
   function fireChanged(changes, areaName) {
     var keys = Object.keys(changes || {});
+    if (!keys.length) return;
     areas.forEach(function (a) { if (a.name === areaName) a.onChanged.dispatch(changes, areaName); });
-    if (keys.length) { /* global onChanged covered per area */ }
+    // chrome.storage.onChanged fires for every area, with the area name as 2nd arg.
+    globalStorageChanged.dispatch(changes, areaName);
   }
 
   var areas = [];
@@ -148,20 +151,24 @@
       setAccessLevel: function (o, cb) { return cb2promise(Promise.resolve(), cb); },
       get: function (keys, cb) {
         var p = Promise.resolve().then(function () {
-          return parse(RRFWorker.call('storage.get', JSON.stringify({ keys: keys === undefined ? null : keys })), {});
+          return parse(RRFWorker.call('storage.get', JSON.stringify({
+            keys: keys === undefined ? null : keys, area: name,
+          })), {});
         });
         return cb2promise(p, cb);
       },
       getBytesInUse: function (k, cb) {
         return cb2promise(Promise.resolve().then(function () {
-          var all = parse(RRFWorker.call('storage.get', JSON.stringify({ keys: null })), {});
+          var all = parse(RRFWorker.call('storage.get', JSON.stringify({ keys: null, area: name })), {});
           return JSON.stringify(all).length;
         }), cb);
       },
       set: function (items, cb) {
         var p = Promise.resolve().then(function () {
-          var before = parse(RRFWorker.call('storage.get', JSON.stringify({ keys: Object.keys(items || {}) })), {});
-          RRFWorker.call('storage.set', JSON.stringify({ items: JSON.stringify(items || {}) }));
+          var before = parse(RRFWorker.call('storage.get', JSON.stringify({
+            keys: Object.keys(items || {}), area: name,
+          })), {});
+          RRFWorker.call('storage.set', JSON.stringify({ items: JSON.stringify(items || {}), area: name }));
           var changes = {};
           Object.keys(items || {}).forEach(function (k) {
             changes[k] = { oldValue: before[k], newValue: items[k] };
@@ -172,12 +179,24 @@
       },
       remove: function (keys, cb) {
         var p = Promise.resolve().then(function () {
-          RRFWorker.call('storage.remove', JSON.stringify({ keys: JSON.stringify(keys) }));
+          var gone = parse(RRFWorker.call('storage.get', JSON.stringify({
+            keys: typeof keys === 'string' ? [keys] : keys, area: name,
+          })), {});
+          RRFWorker.call('storage.remove', JSON.stringify({ keys: JSON.stringify(keys), area: name }));
+          var changes = {};
+          Object.keys(gone || {}).forEach(function (k) { changes[k] = { oldValue: gone[k] }; });
+          fireChanged(changes, name);
         });
         return cb2promise(p, cb);
       },
       clear: function (cb) {
-        var p = Promise.resolve().then(function () { RRFWorker.call('storage.clear', '{}'); });
+        var p = Promise.resolve().then(function () {
+          var all = parse(RRFWorker.call('storage.get', JSON.stringify({ keys: null, area: name })), {});
+          RRFWorker.call('storage.clear', JSON.stringify({ area: name }));
+          var changes = {};
+          Object.keys(all || {}).forEach(function (k) { changes[k] = { oldValue: all[k] }; });
+          fireChanged(changes, name);
+        });
         return cb2promise(p, cb);
       },
     };
@@ -187,6 +206,9 @@
 
   var localArea = makeArea('local');
   var syncArea = makeArea('sync');
+  // session: memory-only on the Kotlin side, wiped with the process.
+  var sessionArea = makeArea('session');
+  sessionArea.QUOTA_BYTES = 10 * 1024 * 1024;
 
   // ------------------------------------------------------------------- tabs
   var onTabUpdated = new Event();
@@ -518,7 +540,7 @@
   var chrome = window.chrome || {};
   chrome.__rrfWorker = true;
   chrome.runtime = runtime;
-  chrome.storage = { local: localArea, sync: syncArea, session: localArea, onChanged: new Event() };
+  chrome.storage = { local: localArea, sync: syncArea, session: sessionArea, onChanged: globalStorageChanged };
   chrome.tabs = tabs;
   chrome.alarms = alarms;
   chrome.action = action;

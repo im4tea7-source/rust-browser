@@ -22,11 +22,35 @@ class WorkerBridge(
         val payload = runCatching { JSONObject(payloadJson) }.getOrDefault(JSONObject())
         return when (method) {
             "context" -> host.contextJson(extId)
-            "storage.get" -> host.storage.get(extId, payload.optString("keys", ""))
-            "storage.set" -> { host.storage.set(extId, payload.optString("items", "{}")); "{}" }
-            "storage.remove" -> { host.storage.remove(extId, payload.optString("keys", "")); "{}" }
-            "storage.clear" -> { host.storage.clear(extId); "{}" }
-            "storage.snapshot" -> host.storage.snapshot(extId)
+            "storage.get" -> host.storage.get(
+                extId,
+                payload.optString("keys", ""),
+                ExtensionStorage.normaliseArea(payload.optString("area", "local")),
+            )
+            "storage.set" -> {
+                host.storage.set(
+                    extId,
+                    payload.optString("items", "{}"),
+                    ExtensionStorage.normaliseArea(payload.optString("area", "local")),
+                )
+                "{}"
+            }
+            "storage.remove" -> {
+                host.storage.remove(
+                    extId,
+                    payload.optString("keys", ""),
+                    ExtensionStorage.normaliseArea(payload.optString("area", "local")),
+                )
+                "{}"
+            }
+            "storage.clear" -> {
+                host.storage.clear(extId, ExtensionStorage.normaliseArea(payload.optString("area", "local")))
+                "{}"
+            }
+            "storage.snapshot" -> host.storage.snapshot(
+                extId,
+                ExtensionStorage.normaliseArea(payload.optString("area", "local")),
+            )
             "tabs.snapshot" -> host.tabsJson()
             else -> "{}"
         }

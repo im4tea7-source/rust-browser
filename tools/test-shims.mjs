@@ -26,7 +26,9 @@ const ok = (name, fn) => {
 // ----------------------------------------------------------------- worker shim
 const manifest = JSON.parse(read('extensions/sample-session-counter/manifest.json'));
 const posts = [];
-const store = { pages: 0 };
+const store = { pages: 0 };              // chrome.storage.local
+const sessionStore = {};                 // chrome.storage.session (memory only)
+const storeFor = (area) => (area === 'session' ? sessionStore : store);
 
 function makeWorkerContext() {
   const window = {
@@ -64,23 +66,24 @@ function makeWorkerContext() {
           tabs: [],
         });
       }
+      const s = storeFor(p.area);
       if (method === 'storage.get') {
-        const keys = p.keys === null || p.keys === undefined ? Object.keys(store) : p.keys;
+        const keys = p.keys === null || p.keys === undefined ? Object.keys(s) : p.keys;
         const list = Array.isArray(keys) ? keys : [keys];
         const out = {};
-        list.forEach((k) => { if (k in store) out[k] = store[k]; });
+        list.forEach((k) => { if (k in s) out[k] = s[k]; });
         return JSON.stringify(out);
       }
       if (method === 'storage.set') {
-        Object.assign(store, JSON.parse(p.items || '{}'));
+        Object.assign(s, JSON.parse(p.items || '{}'));
         return '{}';
       }
       if (method === 'storage.remove') {
         const keys = JSON.parse(p.keys || '[]');
-        (Array.isArray(keys) ? keys : [keys]).forEach((k) => delete store[k]);
+        (Array.isArray(keys) ? keys : [keys]).forEach((k) => delete s[k]);
         return '{}';
       }
-      if (method === 'storage.clear') { Object.keys(store).forEach((k) => delete store[k]); return '{}'; }
+      if (method === 'storage.clear') { Object.keys(s).forEach((k) => delete s[k]); return '{}'; }
       return '{}';
     },
     post: (json) => posts.push(JSON.parse(json)),
@@ -113,6 +116,8 @@ function makePageContext(extId) {
       const p = JSON.parse(payload || '{}');
       calls.push({ method, payload: p });
       if (method === 'storage.local.get') return '{"pages":7}';
+      if (method === 'storage.session.get') return '{"scratch":1}';
+      if (method === 'storage.sync.get') return '{"synced":true}';
       if (method === 'runtime.getManifest') return JSON.stringify(manifest);
       if (method === 'tabs.query') return '[{"id":1,"url":"https://example.com","active":true}]';
       if (method === 'port.open') return 'p-test-1';
@@ -181,7 +186,7 @@ ok('storage promise + onChanged', async () => {
   w.chrome.storage.local.onChanged.addListener((c) => { changed = c; });
   await w.chrome.storage.local.set({ pages: 4 });
   const got = await w.chrome.storage.local.get(['pages']);
-  assert.equal(got.pages, 4);
+  assert.equal(got.pages, 4, 'local read-back');
   assert.ok(changed && changed.pages.newValue === 4);
 });
 ok('__rrfWorkerResolve settles a pending request', async () => {
@@ -247,6 +252,42 @@ ok('worker->page dispatch reaches content listeners and replies via tabs.reply',
 ok('storage.local.get returns parsed values from the bridge', async () => {
   const got = await page.chrome.storage.local.get(['pages']);
   assert.equal(got.pages, 7);
+});
+
+
+console.log('storage areas + onChanged (v2.7.0)');
+const wStorage = makeWorkerContext();
+ok('storage.session is a separate namespace from local', async () => {
+  await wStorage.chrome.storage.session.set({ scratch: 'temp' });
+  const fromSession = await wStorage.chrome.storage.session.get(['scratch']);
+  const fromLocal = await wStorage.chrome.storage.local.get(['scratch']);
+  assert.equal(fromSession.scratch, 'temp');
+  assert.equal(fromLocal.scratch, undefined, 'session must not leak into local');
+});
+ok('session set does not touch the local bucket', async () => {
+  await wStorage.chrome.storage.local.set({ pagesIsolated: 9 });
+  const local = await wStorage.chrome.storage.local.get(['pagesIsolated']);
+  assert.equal(local.pagesIsolated, 9);
+  const session = await wStorage.chrome.storage.session.get(['pagesIsolated']);
+  assert.equal(session.pagesIsolated, undefined);
+});
+ok('global chrome.storage.onChanged fires with the area name', async () => {
+  const seen = [];
+  wStorage.chrome.storage.onChanged.addListener((changes, area) => seen.push([area, Object.keys(changes)[0]]));
+  await wStorage.chrome.storage.session.set({ onlySession: 1 });
+  await wStorage.chrome.storage.local.set({ onlyLocal: 2 });
+  // other assertions in this block share the context, so check membership
+  assert.ok(seen.some((s) => s[0] === 'session' && s[1] === 'onlySession'), 'session event');
+  assert.ok(seen.some((s) => s[0] === 'local' && s[1] === 'onlyLocal'), 'local event');
+});
+ok('remove reports oldValue through onChanged', async () => {
+  let changes = null;
+  wStorage.chrome.storage.local.onChanged.addListener((c) => { changes = c; });
+  await wStorage.chrome.storage.local.set({ rmMe: 'bye' });
+  await wStorage.chrome.storage.local.remove(['rmMe']);
+  assert.ok(changes && changes.rmMe && changes.rmMe.oldValue === 'bye');
+  const after = await wStorage.chrome.storage.local.get(['rmMe']);
+  assert.equal(after.rmMe, undefined);
 });
 
 console.log('contextMenus / tabs ops / webNavigation');
@@ -482,6 +523,19 @@ ok('worker-initiated connect surfaces page onConnect', () => {
   page2.__rrfPortConnect('p-w1', JSON.stringify('from-worker'), JSON.stringify({ id: 'ext-test' }));
   assert.ok(got, 'page onConnect fired');
   assert.equal(got.name, 'from-worker');
+});
+
+ok('page shim exposes separate sync + session areas', async () => {
+  const page3 = makePageContext('ext-test');
+  assert.equal(typeof page3.chrome.storage.session.set, 'function');
+  const local = await page3.chrome.storage.local.get(['pages']);
+  const session = await page3.chrome.storage.session.get(['scratch']);
+  assert.equal(local.pages, 7);
+  assert.equal(session.scratch, 1);
+  assert.ok(page3.__calls.some((c) => c.method === 'storage.session.get'), 'session bridge call');
+  const syncVal = await page3.chrome.storage.sync.get(['synced']);
+  assert.equal(syncVal.synced, true);
+  assert.ok(page3.__calls.some((c) => c.method === 'storage.sync.get'), 'sync area is distinct');
 });
 
 console.log(`\n${pass} shim tests passed`);

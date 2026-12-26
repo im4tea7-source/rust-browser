@@ -105,6 +105,46 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 🧱 Tech-debt pass + storage areas (v2.7.0)
+
+**`MainActivity.kt`: 2,597 → 847 lines.** The activity now holds only lifecycle, state and
+tab/webview plumbing:
+
+| File | Lines | What moved there |
+| --- | --- | --- |
+| `ui/screens/BrowserScreen.kt` | 555 | the whole Compose tree (was one 1,495-line function) |
+| `ui/panels/ExtensionsPanel.kt` | 263 | extension manager UI |
+| `ui/panels/SettingsPanel.kt` | 119 | settings sheet |
+| `ui/panels/DownloadsPanel.kt` | 108 | downloads list |
+| `ui/panels/PalettePanel.kt` | 93 | Ctrl+K palette host |
+| `ui/panels/MenuPanel.kt` | 91 | main menu |
+| `ui/panels/{SiteSettings,Themes,TabSwitcher,History,Bookmarks}Panel.kt` | 71 / 63 / 65 / 35 / 31 | per-panel sheets |
+| `web/WebViewClients.kt` | 220 | `WebViewClient`/`WebChromeClient` wiring |
+| `BrowserTab.kt` | 37 | `BrowserTab` / `TabGroup` models |
+
+Panels are `internal fun MainActivity.XPanel()` extensions in `com.ferris.browser.ui.panels`,
+so they keep direct access to browser state without a 40-parameter callback surface, and the
+activity body reads as a list of panels. The carve-out is scripted
+(`tools/extract_panels.py`, `tools/move_member.py`) and every block was brace-verified.
+
+**`chrome.storage` areas are real.** `local`, `sync` and `session` used to be the same
+bucket (and `session` was an alias of `local`). Now:
+
+| Area | Storage | Lifetime |
+| --- | --- | --- |
+| `local` | `<extId>.json` | until the extension is removed |
+| `sync` | `<extId>.sync.json` | until the extension is removed (no cloud sync) |
+| `session` | memory only | until the process dies, as in Chrome |
+
+`chrome.storage.onChanged` now fires globally with the area name as the second argument, and
+`remove`/`clear` report `oldValue` exactly like Chrome. Bridge calls carry the area, so page
+contexts (`storage.sync.get`, …) and service workers share one implementation
+(`ExtensionStorage` + `ChromeBridge.storageCall`).
+
+Tests: 45 shim assertions (was 40) and 8 new JVM tests for area semantics
+(separate namespaces, session never touching disk, restart isolation, remove/clear scoping,
+key filtering, `drop`) — 36 JVM tests total.
+
 ### ⌘ Ctrl+K command palette + theme-matched launcher icon (v2.6.0)
 
 **Command palette** — *Ctrl+K* (or *Ctrl+P*) opens a keyboard-first surface for the whole

@@ -158,35 +158,66 @@
   };
 
   // ---------------------------------------------------------------- storage
-  function makeArea() {
-    return {
+  var globalStorageChanged = new Event();
+  function firePageChanged(changes, areaName) {
+    if (!changes || !Object.keys(changes).length) return;
+    areas.forEach(function (a) { if (a.name === areaName) a.onChanged.dispatch(changes, areaName); });
+    globalStorageChanged.dispatch(changes, areaName);
+  }
+
+  var areas = [];
+  function makeArea(name) {
+    var area = {
+      name: name,
       onChanged: new Event(),
       get: function (keys, cb) {
         var p = Promise.resolve().then(function () {
-          return parse(bridge('storage.local.get', { keys: keys === undefined ? null : keys }), {});
+          return parse(bridge('storage.' + name + '.get', { keys: keys === undefined ? null : keys }), {});
         });
         return cb2promise(p, cb);
       },
       set: function (items, cb) {
         var p = Promise.resolve().then(function () {
-          bridge('storage.local.set', { items: items || {} });
+          var before = parse(bridge('storage.' + name + '.get', { keys: Object.keys(items || {}) }), {});
+          bridge('storage.' + name + '.set', { items: items || {} });
+          var changes = {};
+          Object.keys(items || {}).forEach(function (k) {
+            changes[k] = { oldValue: before[k], newValue: items[k] };
+          });
+          firePageChanged(changes, name);
         });
         return cb2promise(p, cb);
       },
       remove: function (keys, cb) {
         var p = Promise.resolve().then(function () {
-          bridge('storage.local.remove', { keys: keys });
+          var gone = parse(bridge('storage.' + name + '.get', {
+            keys: typeof keys === 'string' ? [keys] : keys,
+          }), {});
+          bridge('storage.' + name + '.remove', { keys: keys });
+          var changes = {};
+          Object.keys(gone || {}).forEach(function (k) { changes[k] = { oldValue: gone[k] }; });
+          firePageChanged(changes, name);
         });
         return cb2promise(p, cb);
       },
       clear: function (cb) {
-        var p = Promise.resolve().then(function () { bridge('storage.local.clear', {}); });
+        var p = Promise.resolve().then(function () {
+          var all = parse(bridge('storage.' + name + '.get', { keys: null }), {});
+          bridge('storage.' + name + '.clear', {});
+          var changes = {};
+          Object.keys(all || {}).forEach(function (k) { changes[k] = { oldValue: all[k] }; });
+          firePageChanged(changes, name);
+        });
         return cb2promise(p, cb);
       },
     };
+    areas.push(area);
+    return area;
   }
 
-  var localArea = makeArea();
+  var localArea = makeArea('local');
+  var syncArea = makeArea('sync');
+  var sessionArea = makeArea('session');
 
   // ------------------------------------------------------------------- tabs
   var tabs = {
@@ -234,7 +265,7 @@
   var action = { onClicked: new Event(), setBadgeText: function () {}, setTitle: function () {} };
 
   window.chrome.runtime = runtime;
-  window.chrome.storage = { local: localArea, sync: localArea, session: localArea, onChanged: new Event() };
+  window.chrome.storage = { local: localArea, sync: syncArea, session: sessionArea, onChanged: globalStorageChanged };
   window.chrome.tabs = tabs;
   window.chrome.scripting = scripting;
   window.chrome.action = action;

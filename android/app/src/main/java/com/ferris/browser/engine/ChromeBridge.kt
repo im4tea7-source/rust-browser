@@ -51,19 +51,10 @@ class ChromeBridge(
     fun call(method: String, payloadJson: String, caller: WebView? = null): String {
         val payload = runCatching { JSONObject(payloadJson) }.getOrDefault(JSONObject())
         val extId = payload.optString("extId").ifBlank { "default" }
+        // chrome.storage.<area>.<op> — local, sync and session all route here.
+        if (method.startsWith("storage.")) return storageCall(method, extId, payload) ?: "{}"
+
         return when (method) {
-            "storage.local.get", "storage.sync.get" ->
-                storage.get(extId, payload.optString("keys", ""))
-
-            "storage.local.set", "storage.sync.set" -> {
-                storage.set(extId, payload.optString("items", "{}")); "{}"
-            }
-
-            "storage.local.remove" -> {
-                storage.remove(extId, payload.optString("keys", "")); "{}"
-            }
-
-            "storage.local.clear" -> { storage.clear(extId); "{}" }
 
             // document-start dispatcher: hand the page the current script bundle
             "ext.bundle" -> try { contentBundleProvider() } catch (_: Exception) { "" }
@@ -154,4 +145,28 @@ class ChromeBridge(
             "${JSONObject.quote(reqId)}, ${JSONObject.quote(reply ?: "null")});"
         caller.post { caller.evaluateJavascript(js, null) }
     }
+
+    /** Dispatch `storage.<area>.<op>` from page contexts; null when malformed. */
+    private fun storageCall(method: String, extId: String, payload: JSONObject): String? {
+        val parts = method.split(".")
+        if (parts.size != 3) return null
+        val area = ExtensionStorage.normaliseArea(parts[1])
+        return when (parts[2]) {
+            "get" -> storage.get(extId, payload.optString("keys", ""), area)
+            "set" -> {
+                storage.set(extId, payload.optString("items", "{}"), area)
+                "{}"
+            }
+            "remove" -> {
+                storage.remove(extId, payload.optString("keys", ""), area)
+                "{}"
+            }
+            "clear" -> {
+                storage.clear(extId, area)
+                "{}"
+            }
+            else -> null
+        }
+    }
+
 }
