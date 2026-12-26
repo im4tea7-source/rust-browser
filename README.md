@@ -131,6 +131,11 @@ launcher entry follows the active theme:
 | Older Brother | `#1B1408` | Command Prompt | `#0C0C0C` |
 | Graffiti | `#7A3FA8` | | |
 
+**Icon switching detail (v2.6.1)** — every launcher entry is an `<activity-alias>`
+(`LauncherDefault` + one per theme) and `MainActivity` keeps no MAIN/LAUNCHER filter, so an
+icon switch only enables/disables aliases. Disabling an alias' *target* activity (the first
+2.6.0 build did exactly that) can make the alias unlaunchable on some launchers.
+
 `engine/LauncherIcon.kt` enables exactly one alias with
 `setComponentEnabledSetting(..., DONT_KILL_APP)`, keeps the plain activity as the fallback,
 and `FerrisApplication.onCreate()` calls `ensureLaunchable()` so a half-applied switch can

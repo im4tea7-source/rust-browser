@@ -7,17 +7,18 @@ import android.content.pm.PackageManager
 /**
  * Theme-matched launcher icon (v2.6.0).
  *
- * The manifest ships one `<activity-alias>` per built-in theme, all disabled.
- * When "Match icon to theme" is on we enable the alias for the active theme and
- * disable the rest; the plain `.MainActivity` entry stays enabled as the
- * fallback so the app can never end up without a launchable component.
+ * Every launcher entry is an `<activity-alias>` targeting `.MainActivity`:
+ * `LauncherDefault` (default icon) plus one per built-in theme. MainActivity
+ * itself carries no MAIN/LAUNCHER filter, so switching icons only ever enables
+ * or disables *aliases* — disabling an alias' target activity would make the
+ * alias itself unlaunchable on some launchers.
  *
- * Alias names mirror the theme ids: `aero-glass` -> `.icon.LauncherAeroGlass`.
+ * Exactly one alias is enabled at a time, and [ensureLaunchable] re-enables the
+ * default if a preference/handle mismatch would otherwise leave zero entries.
  */
 object LauncherIcon {
 
-    /** theme id -> manifest alias simple class name (no package). */
-    private val aliases: Map<String, String> = listOf(
+    private val themeAliases: Map<String, String> = listOf(
         "aero-glass",
         "dark-aero",
         "windows-xp",
@@ -37,60 +38,63 @@ object LauncherIcon {
         }
     }
 
-    fun aliasFor(themeId: String?): String? = themeId?.let { aliases[it] }
+    fun aliasFor(themeId: String?): String? = themeId?.let { themeAliases[it] }
 
     /**
-     * Point the launcher at [themeId]'s icon, or at the default icon when
-     * [enabled] is false / the theme is unknown.
+     * Point the launcher at [themeId]'s icon, or back at the default icon when
+     * [enabled] is false or the theme is unknown.
      */
     fun apply(context: Context, themeId: String?, enabled: Boolean) {
-        val target = if (enabled) aliasFor(themeId) else null
+        val target = (if (enabled) aliasFor(themeId) else null) ?: DEFAULT
+        val pm = context.packageManager
         val pkg = context.packageName
-        val all = aliases.values + DEFAULT
 
-        // Keep the default entry enabled only when no theme icon is active.
-        setEnabled(context, ComponentName(pkg, ".MainActivity"), target == null)
-
-        all.forEach { simple ->
-            setEnabled(context, ComponentName(pkg, "$ALIAS_PKG$simple"), simple == target)
-        }
-
-        // Belt and braces: never leave the app unlaunchable.
-        ensureLaunchable(context)
-    }
-
-    /** If every launcher entry is disabled, re-enable the plain one. */
-    fun ensureLaunchable(context: Context) {
-        val pkg = context.packageName
-        val candidates = listOf(DEFAULT) + aliases.values
-        val anyEnabled = candidates.any { simple ->
-            runCatching {
-                val name = if (simple == DEFAULT) pkg else "$pkg$ALIAS_PKG$simple"
-                context.packageManager.getComponentEnabledSetting(ComponentName(pkg, name)) !=
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            }.getOrDefault(false)
-        }
-        if (!anyEnabled) setEnabled(context, ComponentName(pkg, ".MainActivity"), true)
-    }
-
-    private fun setEnabled(context: Context, name: ComponentName, enabled: Boolean) {
-        runCatching {
-            val current = context.packageManager.getComponentEnabledSetting(name)
-            val target = if (enabled) {
+        (listOf(DEFAULT) + themeAliases.values).forEach { simple ->
+            val current = runCatching {
+                pm.getComponentEnabledSetting(ComponentName(pkg, aliasName(simple)))
+            }.getOrNull()
+            val want = if (simple == target) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             } else {
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             }
-            if (current != target) {
-                context.packageManager.setComponentEnabledSetting(
-                    name,
-                    target,
+            if (current != want) {
+                runCatching {
+                    pm.setComponentEnabledSetting(
+                        ComponentName(pkg, aliasName(simple)),
+                        want,
+                        PackageManager.DONT_KILL_APP,
+                    )
+                }
+            }
+        }
+
+        ensureLaunchable(context)
+    }
+
+    /** If no launcher alias is enabled, enable the default one. */
+    fun ensureLaunchable(context: Context) {
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val anyEnabled = (listOf(DEFAULT) + themeAliases.values).any { simple ->
+            runCatching {
+                pm.getComponentEnabledSetting(ComponentName(pkg, aliasName(simple))) !=
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }.getOrDefault(false)
+        }
+        if (!anyEnabled) {
+            runCatching {
+                pm.setComponentEnabledSetting(
+                    ComponentName(pkg, aliasName(DEFAULT)),
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                     PackageManager.DONT_KILL_APP,
                 )
             }
         }
     }
 
+    private fun aliasName(simple: String) = "$ALIAS_PKG$simple"
+
     private const val ALIAS_PKG = ".icon."
-    private const val DEFAULT = "MainActivity"
+    private const val DEFAULT = "LauncherDefault"
 }
