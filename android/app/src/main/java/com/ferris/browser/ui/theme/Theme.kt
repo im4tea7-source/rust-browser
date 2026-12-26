@@ -70,6 +70,29 @@ private val AeroShapes = Shapes(
     extraLarge = RoundedCornerShape(36.dp),
 )
 
+/** Accent presets offered in Themes; "ferris" keeps the theme's own colours. */
+val accentPresets: List<Pair<String, androidx.compose.ui.graphics.Color>> = listOf(
+    "ferris" to androidx.compose.ui.graphics.Color(0xFF35C7F0),
+    "lagoon" to androidx.compose.ui.graphics.Color(0xFF17BCA8),
+    "violet" to androidx.compose.ui.graphics.Color(0xFF9B7BFF),
+    "rose" to androidx.compose.ui.graphics.Color(0xFFFF6F9C),
+    "amber" to androidx.compose.ui.graphics.Color(0xFFFFB547),
+    "lime" to androidx.compose.ui.graphics.Color(0xFF7CD86A),
+    "ice" to androidx.compose.ui.graphics.Color(0xFF7FB8FF),
+    "graphite" to androidx.compose.ui.graphics.Color(0xFF8DA2B4),
+)
+
+/** Resolve a preset name (or `#RRGGBB`) to a colour; null = use the theme's own. */
+fun accentFor(seed: String): androidx.compose.ui.graphics.Color? {
+    if (seed.isBlank() || seed == "ferris") return null
+    accentPresets.firstOrNull { it.first == seed }?.let { return it.second }
+    if (seed.startsWith("#") && seed.length == 7) {
+        val v = seed.substring(1).toLongOrNull(16) ?: return null
+        return androidx.compose.ui.graphics.Color(0xFF000000L or v)
+    }
+    return null
+}
+
 @Composable
 fun FerrisTheme(
     darkMode: String = "system",
@@ -84,7 +107,14 @@ fun FerrisTheme(
     }
     val spec: FerrisThemeSpec = themeById(themeId)
     // Fixed themes ignore the system setting; adaptive ones follow it.
-    val palette = spec.night?.let { if (systemDark) it else spec.day } ?: spec.day
+    val base = spec.night?.let { if (systemDark) it else spec.day } ?: spec.day
+    // Custom accent (v2.5.0): recolour the two accent slots, keep the theme's glass.
+    val palette = accentFor(accentSeed)?.let { accent ->
+        base.copy(
+            aqua = accent,
+            lime = androidx.compose.ui.graphics.lerp(accent, androidx.compose.ui.graphics.Color.White, 0.38f),
+        )
+    } ?: base
     CompositionLocalProvider(
         LocalAero provides palette,
         LocalAeroSpec provides spec,

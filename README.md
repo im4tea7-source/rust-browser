@@ -105,6 +105,34 @@ Protocol tests run in Node — no device needed:
 node tools/test-shims.mjs     # 14 assertions across both shims
 ```
 
+### 🎛️ Per-site controls · reduce motion · custom accent (v2.5.0)
+
+**Per-site controls** — Menu → *Site settings* for the current host. Each toggle
+is tri-state: unset means "follow the global setting", and the row shows a
+`custom` marker when you have overridden it.
+
+| Site toggle | Effect |
+| --- | --- |
+| JavaScript | applied to the WebView before the next load |
+| Desktop mode | per-host UA + viewport, independent of the global switch |
+| Block ads & trackers | skips the DNR engine, filter lists, heuristics *and* cosmetic CSS for that host |
+| HTTPS only | upgrades `http://` to `https://` on that host |
+| Clear cookies | expires every cookie the host stored |
+| Reset | drops all overrides for the host |
+
+Hosts are normalised (`www.` stripped, lowercased) so one entry covers the site.
+Stored in `filesDir/site-prefs.json`; only non-default values are written.
+
+**HTTPS-First actually works now** — the setting existed but was never applied.
+It is wired in `navigate()` (and per-site overrides win).
+
+**Reduce motion** — Settings → *Reduce motion* snaps the tab-change flip instead
+of animating it and never registers the accelerometer parallax.
+
+**Custom accent colour** — Themes → *Accent colour*, eight presets that recolour
+the palette's accent slots while keeping the theme's glass; "ferris" restores the
+theme's own colours.
+
 ### 🚫 EasyList / EasyPrivacy compiled in Rust (v2.4.0)
 
 Real Adblock-Plus filter lists now drive the blocker. `rust/src/easylist.rs`

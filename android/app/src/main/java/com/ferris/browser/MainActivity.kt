@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -125,6 +127,9 @@ class MainActivity : ComponentActivity() {
     private var downloadsState by mutableStateOf<List<com.ferris.browser.engine.DownloadRecord>>(emptyList())
     private var showDownloads by mutableStateOf(false)
     private var filterStatus by mutableStateOf(com.ferris.browser.engine.FilterLists.status)
+    private lateinit var siteSettings: com.ferris.browser.engine.SiteSettings
+    private var showSiteSettings by mutableStateOf(false)
+    private var sitePrefsVersion by mutableStateOf(0)
     private var filterBusy by mutableStateOf(false)
     private var activeTabId by mutableStateOf<Long?>(null)
     private val closedStack = mutableListOf<BrowserTab>()
@@ -177,6 +182,7 @@ class MainActivity : ComponentActivity() {
         // (collectAsState in compose would be cleaner; here we launch coroutines)
         // Initial tab
         sessionStore = com.ferris.browser.engine.SessionStore(this)
+        siteSettings = com.ferris.browser.engine.SiteSettings(this)
         downloadStore = com.ferris.browser.engine.DownloadStore(this)
         downloadsState = downloadStore.all()
         val first = BrowserTab(id = nextTabId++, url = "https://duckduckgo.com", title = "RRF Start")
@@ -305,7 +311,10 @@ class MainActivity : ComponentActivity() {
      * (mobile) UA unless the user asked for desktop mode in Settings.
      */
     private fun applyUserAgent(wv: WebView, url: String) {
-        val wanted = if (isStoreUrl(url) || settingsState.desktopUa) WebViewPool.DESKTOP_UA else null
+        // Per-site desktop override wins over the global mode (v2.5.0).
+        val siteDesktop = if (url.isBlank()) null else siteSettings.forUrl(url).desktopUa
+        val desktop = siteDesktop ?: settingsState.desktopUa
+        val wanted = if (isStoreUrl(url) || desktop) WebViewPool.DESKTOP_UA else null
         if (wv.settings.userAgentString != wanted) runCatching { wv.settings.userAgentString = wanted }
     }
 
@@ -571,6 +580,61 @@ class MainActivity : ComponentActivity() {
         app.webViewPool.setContentScriptBundle(bundle)
     }
 
+    // ------------------------------------------------------------ per-site controls
+    private fun currentHost(): String = siteSettings.keyFor(activeTab?.url ?: "")
+
+    private fun sitePrefs(): com.ferris.browser.engine.SitePrefs =
+        siteSettings.forHost(currentHost())
+
+    private fun updateSitePrefs(transform: (com.ferris.browser.engine.SitePrefs) -> com.ferris.browser.engine.SitePrefs) {
+        val host = currentHost()
+        if (host.isEmpty()) return
+        siteSettings.update(host, transform(siteSettings.forHost(host)))
+        sitePrefsVersion++
+        // Re-apply to the live WebView, then reload so JS/UA switches take effect.
+        activeWebView()?.let { wv -> applySiteSettings(wv, activeTab?.url ?: "") }
+        activeWebView()?.reload()
+    }
+
+    /** Push per-site overrides onto a WebView (called before/at every navigation). */
+    private fun applySiteSettings(wv: WebView, url: String) {
+        if (url.isBlank() || url.startsWith("about:") || url.startsWith("data:")) return
+        val prefs = siteSettings.forUrl(url)
+        val js = prefs.jsEnabled ?: settingsState.jsEnabled
+        if (wv.settings.javaScriptEnabled != js) {
+            runCatching { wv.settings.javaScriptEnabled = js }
+        }
+        applyUserAgent(wv, url)
+    }
+
+    /** Expire every cookie stored for this host (there is no per-cookie delete API). */
+    private fun clearSiteData() {
+        val host = currentHost()
+        val url = activeTab?.url ?: return
+        if (host.isEmpty()) return
+        val cm = android.webkit.CookieManager.getInstance()
+        val jar = cm.getCookie(url).orEmpty()
+        var cleared = 0
+        jar.split(';').forEach { pair ->
+            val name = pair.substringBefore('=').trim()
+            if (name.isEmpty()) return@forEach
+            for (scheme in listOf("https", "http")) {
+                runCatching {
+                    cm.setCookie("$scheme://$host/", "$name=; Max-Age=0; Path=/")
+                    cm.setCookie("$scheme://$host/", "$name=; Max-Age=0; Path=/; Domain=.$host")
+                }
+                cleared++
+            }
+        }
+        cm.flush()
+        android.widget.Toast.makeText(
+            this,
+            if (cleared == 0) "No cookies for $host" else "Cleared cookies for $host",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+        activeWebView()?.reload()
+    }
+
     private fun copyToClipboard(text: String) {
         val cm = getSystemService(android.content.ClipboardManager::class.java)
         cm?.setPrimaryClip(android.content.ClipData.newPlainText("RRF", text))
@@ -641,16 +705,22 @@ class MainActivity : ComponentActivity() {
         } catch (_: UnsatisfiedLinkError) {
             if (url.startsWith("http")) url else "https://duckduckgo.com/?q=${url.replace(" ", "+")}"
         }
-        tab.url = resolved; omniboxText = resolved
+        val httpsOnly = siteSettings.forUrl(resolved).httpsOnly ?: settingsState.httpsFirst
+        val finalUrl = if (httpsOnly && resolved.startsWith("http://")) {
+            "https://" + resolved.removePrefix("http://")
+        } else {
+            resolved
+        }
+        tab.url = finalUrl; omniboxText = finalUrl
         tab.startPage = false
         activeWebView()?.let { wv ->
-            applyUserAgent(wv, resolved)
-            wv.loadUrl(resolved)
+            applyUserAgent(wv, finalUrl)
+            wv.loadUrl(finalUrl)
         }
         // Security check
         securityWarning = try {
-            val reason = FerrisNative.nativeSuspiciousReason(resolved)
-            val cleartext = try { FerrisNative.nativeIsCleartextPublic(resolved) } catch (_: Exception) { false }
+            val reason = FerrisNative.nativeSuspiciousReason(finalUrl)
+            val cleartext = try { FerrisNative.nativeIsCleartextPublic(finalUrl) } catch (_: Exception) { false }
             when {
                 reason.isNotEmpty() -> reason
                 cleartext -> "This site uses unencrypted HTTP. Data may be visible to the network."
@@ -774,7 +844,9 @@ class MainActivity : ComponentActivity() {
                 if (url.startsWith("https://" + com.ferris.browser.engine.ExtensionWorkerHost.ASSET_DOMAIN)) return null
 
                 // ---- built-in tracker heuristics (Settings → Blocker) ----
-                if (settingsState.blockerEnabled && !request.isForMainFrame) {
+                if (settingsState.blockerEnabled && !request.isForMainFrame &&
+                    siteSettings.forUrl(tab.url).blockerOff != true
+                ) {
                     val tracked = try {
                         FerrisNative.nativeShouldBlockRequest(url)
                     } catch (_: UnsatisfiedLinkError) {
@@ -783,11 +855,19 @@ class MainActivity : ComponentActivity() {
                     if (tracked) return blockedResponse(false, null)
                 }
 
+                // ---- per-site opt-out: the shield is off for this host ----
+                val siteOptOut = siteSettings.forUrl(tab.url).blockerOff == true
+                if (siteOptOut && request.isForMainFrame) {
+                    workerHost?.notifyRequest("onBeforeRequest", tab.id, url, "main_frame", false)
+                    return null
+                }
+
                 // ---- extension declarativeNetRequest rules ----
                 val rType = guessResourceType(request)
                 val blockedBy: String? = run {
                     val blocker = app.requestBlocker
-                    if (blocker.rules == 0) return@run null
+                    if (siteOptOut) return@run null
+                    if (blocker.rules == 0 && blocker.filterRules == 0) return@run null
                     val decision = blocker.decide(url, rType, tab.url)
                     if (decision.isEmpty()) return@run null
                     if (decision == "block") {
@@ -821,6 +901,7 @@ class MainActivity : ComponentActivity() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 tab.url = url; tab.isLoading = true; tab.progress = 0
                 if (activeTabId == tab.id) omniboxText = url
+                applySiteSettings(view, url)
                 workerHost?.notifyNavigation("onBeforeNavigate", tab.id, url)
                 workerHost?.notifyNavigation("onCommitted", tab.id, url)
                 // Store pages reached through JS/history get the desktop UA too;
@@ -868,7 +949,9 @@ class MainActivity : ComponentActivity() {
                     if (storeJs.isNotEmpty()) view.evaluateJavascript(storeJs, null)
                 }
                 // Cosmetic ad hiding
-                if (settingsState.blockerEnabled && settingsState.cosmeticHiding) {
+                if (settingsState.blockerEnabled && settingsState.cosmeticHiding &&
+                    siteSettings.forUrl(url).blockerOff != true
+                ) {
                     // Rust blocker generates the cosmetic filter list; inject it as a <style>.
                     val css = com.ferris.browser.engine.FilterLists.cosmeticCss
                         .ifBlank { com.ferris.browser.rust.FerrisNative.cosmeticCssSafe() }
@@ -932,8 +1015,12 @@ class MainActivity : ComponentActivity() {
         }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (fullscreenView != null) { customViewCallback?.onCustomViewHidden(); return true }
-            if (showTabSwitcher || showMenu || showExtensions || showSettings || showHistory || showBookmarks) {
-                showTabSwitcher = false; showMenu = false; showExtensions = false; showSettings = false; showHistory = false; showBookmarks = false; return true
+            if (showTabSwitcher || showMenu || showExtensions || showSettings || showHistory ||
+                showBookmarks || showDownloads || showSiteSettings
+            ) {
+                showTabSwitcher = false; showMenu = false; showExtensions = false
+                showSettings = false; showHistory = false; showBookmarks = false
+                showDownloads = false; showSiteSettings = false; return true
             }
             val wv = activeWebView()
             if (wv?.canGoBack() == true) { wv.goBack(); return true }
@@ -962,13 +1049,18 @@ class MainActivity : ComponentActivity() {
         val p = com.ferris.browser.ui.aero.LocalAero.current
         val omniboxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
         // Real interaction: accelerometer parallax + tap ripples
-        val interaction = com.ferris.browser.ui.aero.rememberTilt()
+        val interaction = com.ferris.browser.ui.aero.rememberTilt(enabled = !settingsState.reduceMotion)
 
         // 3D "page flip-in" whenever the active tab changes.
         val pageAnim = remember { Animatable(0f) }
-        LaunchedEffect(activeTabId) {
+        LaunchedEffect(activeTabId, settingsState.reduceMotion) {
             pageAnim.snapTo(0f)
-            pageAnim.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+            if (settingsState.reduceMotion) {
+                // reduce-motion: no 3D flip, just appear
+                pageAnim.snapTo(1f)
+            } else {
+                pageAnim.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+            }
             activeTabId?.let { workerHost?.notifyTabActivated(it, activeTab?.url ?: "") }
         }
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -1373,6 +1465,13 @@ class MainActivity : ComponentActivity() {
                             onClick = { showMenu = false; refreshDownloads(); showDownloads = true },
                         )
                         com.ferris.browser.ui.aero.AeroRow(
+                            icon = Icons.Filled.Tune,
+                            title = "Site settings",
+                            subtitle = currentHost().ifBlank { "no site" } +
+                                if (sitePrefs().isEmpty) "" else " · customised",
+                            onClick = { showMenu = false; showSiteSettings = true },
+                        )
+                        com.ferris.browser.ui.aero.AeroRow(
                             icon = Icons.Filled.TouchApp,
                             title = "Page actions",
                             subtitle = "Open link, copy link, image actions",
@@ -1424,6 +1523,80 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+
+            // ---- Per-site controls ----
+            if (showSiteSettings) {
+                val host = currentHost()
+                // read the version so the sheet recomposes after every toggle
+                @Suppress("UNUSED_EXPRESSION") sitePrefsVersion
+                val prefs = siteSettings.forHost(host)
+                com.ferris.browser.ui.aero.AeroSheet(
+                    title = host.ifBlank { "No site" },
+                    subtitle = if (prefs.isEmpty) "Using the global defaults" else "Custom settings for this site",
+                    onDismiss = { showSiteSettings = false },
+                    content = {
+                        if (host.isBlank()) {
+                            Text(
+                                "Open a website first — per-site settings only apply to real hosts.",
+                                color = p.textSecondary,
+                                fontSize = 12.5.sp,
+                                modifier = Modifier.padding(8.dp),
+                            )
+                        } else {
+                            SiteToggle(
+                                "JavaScript",
+                                prefs.jsEnabled ?: settingsState.jsEnabled,
+                                overridden = prefs.jsEnabled != null,
+                                onChange = { on -> updateSitePrefs { it.copy(jsEnabled = on) } },
+                            )
+                            SiteToggle(
+                                "Desktop mode",
+                                prefs.desktopUa ?: settingsState.desktopUa,
+                                overridden = prefs.desktopUa != null,
+                                onChange = { on -> updateSitePrefs { it.copy(desktopUa = on) } },
+                            )
+                            SiteToggle(
+                                "Block ads & trackers",
+                                prefs.blockerOff != true,
+                                overridden = prefs.blockerOff != null,
+                                onChange = { on -> updateSitePrefs { it.copy(blockerOff = if (on) null else true) } },
+                            )
+                            SiteToggle(
+                                "HTTPS only",
+                                prefs.httpsOnly ?: settingsState.httpsFirst,
+                                overridden = prefs.httpsOnly != null,
+                                onChange = { on -> updateSitePrefs { it.copy(httpsOnly = on) } },
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            com.ferris.browser.ui.aero.AeroRow(
+                                icon = Icons.Filled.Cookie,
+                                title = "Clear cookies for this site",
+                                subtitle = "Expires every cookie $host stored",
+                                onClick = { clearSiteData() },
+                            )
+                            com.ferris.browser.ui.aero.AeroRow(
+                                icon = Icons.Filled.RestartAlt,
+                                title = "Reset to global defaults",
+                                subtitle = "Removes all overrides for $host",
+                                onClick = {
+                                    siteSettings.clear(host)
+                                    sitePrefsVersion++
+                                    activeWebView()?.let { wv -> applySiteSettings(wv, activeTab?.url ?: "") }
+                                    activeWebView()?.reload()
+                                },
+                            )
+                            if (siteSettings.hosts().size > 1) {
+                                Text(
+                                    "${siteSettings.hosts().size} sites have custom settings",
+                                    color = p.textSecondary,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(start = 8.dp, top = 6.dp),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
 
             // ---- Downloads ----
             if (showDownloads) {
@@ -1640,6 +1813,40 @@ class MainActivity : ComponentActivity() {
                         com.ferris.browser.ui.aero.AeroThemePicker(
                             currentId = settingsState.themeId,
                             onPick = { id -> scope.launch { app.settings.setTheme(id) } },
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        com.ferris.browser.ui.aero.AeroSectionTitle("Accent colour")
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            com.ferris.browser.ui.theme.accentPresets.forEach { (name, color) ->
+                                val selected = settingsState.accentSeed == name
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(color)
+                                        .border(
+                                            width = if (selected) 3.dp else 1.dp,
+                                            color = if (selected) p.textPrimary else Color.White.copy(alpha = 0.5f),
+                                            shape = androidx.compose.foundation.shape.CircleShape,
+                                        )
+                                        .clickable {
+                                            scope.launch { app.settings.setAccent(name) }
+                                        },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (settingsState.accentSeed == "ferris") {
+                                "Using the theme's own accents"
+                            } else {
+                                "Custom accent: ${settingsState.accentSeed}"
+                            },
+                            color = p.textSecondary,
+                            fontSize = 11.sp,
                         )
                         Spacer(Modifier.height(14.dp))
                         com.ferris.browser.ui.aero.AeroSectionTitle("Appearance")
@@ -2165,6 +2372,9 @@ class MainActivity : ComponentActivity() {
                                     SettingSwitch("Restore tabs on startup", settingsState.restoreTabs) {
                                         scope.launch { app.settings.setRestoreTabs(it) }
                                     }
+                                    SettingSwitch("Reduce motion", settingsState.reduceMotion) {
+                                        scope.launch { app.settings.setReduceMotion(it) }
+                                    }
                                     SettingSwitch("EasyList ad blocking", settingsState.easylistEnabled) {
                                         scope.launch { app.settings.setEasylist(it) }
                                         applyFilterListSetting(it)
@@ -2210,6 +2420,31 @@ class MainActivity : ComponentActivity() {
                     },
                 )
             }
+        }
+    }
+
+    @Composable
+    private fun SiteToggle(
+        label: String,
+        value: Boolean,
+        overridden: Boolean,
+        onChange: (Boolean) -> Unit,
+    ) {
+        val p = com.ferris.browser.ui.aero.LocalAero.current
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, Modifier.weight(1f), color = p.textPrimary, fontSize = 13.sp)
+            if (overridden) {
+                Text(
+                    "custom",
+                    color = p.aqua,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+            }
+            Switch(value, onCheckedChange = onChange)
         }
     }
 

@@ -43,11 +43,17 @@ val LocalAeroInteraction = staticCompositionLocalOf { AeroInteraction() }
 
 /** Accelerometer-driven tilt in the range -1..1 per axis (0 when unsupported). */
 @Composable
-fun rememberTilt(): AeroInteraction {
+fun rememberTilt(enabled: Boolean = true): AeroInteraction {
     val context = LocalContext.current
     val interaction = remember { AeroInteraction() }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(enabled) {
+        if (!enabled) {
+            // reduce-motion: flat, no sensors registered at all
+            interaction.tiltX = 0f
+            interaction.tiltY = 0f
+            return@DisposableEffect onDispose { }
+        }
         val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val sensor = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         if (manager == null || sensor == null) {
