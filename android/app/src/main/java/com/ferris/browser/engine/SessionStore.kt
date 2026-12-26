@@ -60,6 +60,7 @@ class SessionStore(private val file: File) {
                         put("title", t.title)
                         put("startPage", t.startPage)
                         put("pinned", t.pinned)
+                        put("groupId", t.groupId ?: JSONObject.NULL)
                     },
                 )
             }
