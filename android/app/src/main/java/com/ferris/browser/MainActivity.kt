@@ -535,7 +535,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val st = com.ferris.browser.engine.FilterLists.load(this@MainActivity, enabled)
             app.requestBlocker.noteFilterRules(st.networkRules)
-            withContext(kotlinx.coroutines.Dispatchers.Main) { filterStatus = st }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { filterStatus = st }
         }
     }
 
@@ -546,7 +546,7 @@ class MainActivity : ComponentActivity() {
             val message = com.ferris.browser.engine.FilterLists.update(this@MainActivity)
             val st = com.ferris.browser.engine.FilterLists.status
             app.requestBlocker.noteFilterRules(st.networkRules)
-            withContext(kotlinx.coroutines.Dispatchers.Main) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 filterStatus = st
                 filterBusy = false
                 android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
